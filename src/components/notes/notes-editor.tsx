@@ -9,7 +9,7 @@ import { vim } from "@replit/codemirror-vim";
 import { toast } from "@/components/sodium/ui/toast";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
 import { Unauthenticated } from "convex/react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useLocalNote } from "@/hooks/useLocalNote";
 import { useVimCommands } from "@/hooks/useVimCommands";
 import { getNote } from "@/lib/local-notes";
@@ -21,7 +21,7 @@ import WelcomeDialog from "./welcome-dialog";
 import { useEditorSettings } from "@/contexts/editor-settings-context";
 import { useDistractionFree } from "@/contexts/distraction-free-context";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/sodium/ui/alert";
-import { Button } from "@/components/sodium/ui/button";
+import { Button, buttonVariants } from "@/components/sodium/ui/button";
 import { Document } from "@/components/sodium/icon";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyIcon, EmptyTitle } from "@/components/sodium/ui/empty-state";
 
@@ -34,7 +34,6 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
   const { note, setMarkdown, saveNow, saveError, replacedRevision, loadError } = useLocalNote(id);
   const queue = useUploadQueue();
   const uploadStatus = useUploadStatus(id);
-  const router = useRouter();
   const { settings } = useEditorSettings();
   const { triggerDistraction } = useDistractionFree();
 
@@ -106,13 +105,14 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
           <EmptyIcon icon={Document} />
           <EmptyHeader>
             <EmptyTitle>Note not found</EmptyTitle>
-            <EmptyDescription>This note doesn’t exist locally. Create a new one instead.</EmptyDescription>
+            <EmptyDescription>
+              No note with this link is saved on this device.
+              <Unauthenticated> If you saved it to your account, <Link href="/signin">sign in</Link> to open it.</Unauthenticated>
+            </EmptyDescription>
           </EmptyHeader>
-          <Unauthenticated>
-            <EmptyContent>
-              <Button variant="secondary" onClick={() => router.push("/signin")}>Sign in</Button>
-            </EmptyContent>
-          </Unauthenticated>
+          <EmptyContent>
+            <Link href="/new" className={buttonVariants({ variant: "secondary" })}>New note</Link>
+          </EmptyContent>
         </Empty>
       </div>
     );
