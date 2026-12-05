@@ -5,18 +5,13 @@ import {
 } from "@convex-dev/auth/nextjs/server";
 
 const isSignInPage = createRouteMatcher(["/signin"]);
-// Only protect settings/admin routes - allow anonymous access to notes
-const isProtectedRoute = createRouteMatcher(["/admin"]);
 
+// Every page is open to signed-out visitors; the proxy keeps the auth session
+// fresh and sends signed-in people away from the sign-in page.
 export default convexAuthNextjsProxy(
   async (request, { convexAuth }) => {
-    // Redirect authenticated users away from sign-in page
     if (isSignInPage(request) && (await convexAuth.isAuthenticated())) {
       return nextjsMiddlewareRedirect(request, "/");
-    }
-    // Only protect settings/admin routes - allow anonymous users to access notes
-    if (isProtectedRoute(request) && !(await convexAuth.isAuthenticated())) {
-      return nextjsMiddlewareRedirect(request, "/signin");
     }
   },
   {
@@ -29,5 +24,5 @@ export const config = {
   // except static assets.
   // The agent API under /api/agent authenticates with agent keys only, so it
   // is excluded and never receives or sets browser session cookies.
-  matcher: ["/((?!.*\\..*|_next|api/agent/).*)", "/", "/api/((?!agent/).*)", "/trpc(.*)"],
+  matcher: ["/((?!.*\\..*|_next|api/agent/).*)", "/", "/api/((?!agent/).*)"],
 };
