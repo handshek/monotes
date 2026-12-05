@@ -122,6 +122,8 @@ bun run test:e2e
 bun run typecheck
 ```
 
+GitHub Actions runs the same checks and the browser suite on every pull request and on each push to `master` (`.github/workflows/ci.yml`). Neither job needs a Convex deployment. The browser job builds against an unused local address, because local notes work without a backend.
+
 `bun run lint:sodium` checks the UI against the Sodium design system's rules: its tokens and type roles only, no raw colours or sizes, square corners and one primary action per group.
 
 `bun run test:unit` runs the collaboration protocol, Convex backend, agent pairing, browser session and agent proxy tests without a deployment. It also runs the skill's connect command against a throwaway local server, to check the saved access file's permissions and that an existing file is never replaced.
