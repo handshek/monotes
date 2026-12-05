@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getSignedInUserId } from "./lib/auth";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
@@ -50,7 +50,7 @@ const isAgentClient = (clientId: string) => clientId.startsWith("agent:");
 export const openInfo = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
@@ -68,7 +68,7 @@ export const openInfo = query({
 export const openContent = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return null;
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note || note.deletedAt) return null;
@@ -84,7 +84,7 @@ export const openContent = query({
 export const head = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
@@ -97,7 +97,7 @@ export const head = query({
 export const snapshot = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
@@ -115,7 +115,7 @@ export const snapshot = query({
 export const stepsSince = query({
   args: { noteId: v.string(), epoch: v.string(), since: v.number() },
   handler: async (ctx, { noteId, epoch, since }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
@@ -171,7 +171,7 @@ export const pushUpdates = mutation({
     updates: v.array(v.object({ seq: v.number(), changes: v.string() })),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "error" as const, code: "signed_out" as const };
     if (!isHumanClientId(args.clientId)) return { status: "error" as const, code: "invalid_update" as const };
     if (
@@ -298,7 +298,7 @@ export const enable = mutation({
     expectedCloudUpdatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     if (!NOTE_ID_PATTERN.test(args.noteId)) return { status: "invalid" as const };
     const localText = normalizeLineEndings(args.localText);
@@ -364,7 +364,7 @@ export const enable = mutation({
 export const activity = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return [];
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!isCollabNote(note) || note.deletedAt) return [];
@@ -392,7 +392,7 @@ export const activity = query({
 export const checkpoints = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return [];
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!isCollabNote(note) || note.deletedAt) return [];
@@ -421,7 +421,7 @@ export const checkpoints = query({
 export const checkpointText = query({
   args: { noteId: v.string(), checkpointId: v.id("noteCheckpoints") },
   handler: async (ctx, { noteId, checkpointId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return null;
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!isCollabNote(note) || note.deletedAt) return null;
@@ -435,7 +435,7 @@ export const checkpointText = query({
 export const versionText = query({
   args: { noteId: v.string(), version: v.number() },
   handler: async (ctx, { noteId, version }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return null;
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!isCollabNote(note) || note.deletedAt) return null;
@@ -462,7 +462,7 @@ export const restoreCheckpoint = mutation({
     expectedVersion: v.number(),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, args.noteId);
     if (!isCollabNote(note) || note.deletedAt) return { status: "missing" as const };
@@ -514,7 +514,7 @@ export const restoreCheckpoint = mutation({
 export const deleteCloudNote = mutation({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };

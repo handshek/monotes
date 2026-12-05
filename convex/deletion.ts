@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getSignedInUserId } from "./lib/auth";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
@@ -39,7 +39,7 @@ const PURGE_BYTES = 4 * 1024 * 1024;
 // A string's stored size is at most three bytes per UTF-16 unit.
 const textBytes = (length: number) => length * 3;
 
-class Budget {
+export class Budget {
   private rows = 0;
   private bytes = 0;
   get spent() {
@@ -52,7 +52,7 @@ class Budget {
 }
 
 /* Delete rows a page at a time until none are left (true) or the budget runs out (false). */
-async function eraseAll<T>(budget: Budget, page: () => Promise<T[]>, erase: (row: T) => Promise<number>) {
+export async function eraseAll<T>(budget: Budget, page: () => Promise<T[]>, erase: (row: T) => Promise<number>) {
   while (!budget.spent) {
     const rows = await page();
     if (!rows.length) return true;
@@ -62,7 +62,7 @@ async function eraseAll<T>(budget: Budget, page: () => Promise<T[]>, erase: (row
 }
 
 /* Delete everything stored about a note except the note itself. True once nothing is left. */
-async function eraseHistory(ctx: MutationCtx, note: Id<"notes">, budget: Budget) {
+export async function eraseHistory(ctx: MutationCtx, note: Id<"notes">, budget: Budget) {
   return (
     // A batch of steps can be close to a megabyte, and a checkpoint up to a
     // note's full length, so those are read a few at a time.
@@ -176,7 +176,7 @@ function inGraceWindow(note: Doc<"notes">, now: number) {
 export const listDeletedNotes = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return null;
     const notes = await ctx.db
       .query("notes")
@@ -210,7 +210,7 @@ export const listDeletedNotes = query({
 export const restoreNote = mutation({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
@@ -225,7 +225,7 @@ export const restoreNote = mutation({
 export const deleteForever = mutation({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note || !note.deletedAt) return { status: "missing" as const };

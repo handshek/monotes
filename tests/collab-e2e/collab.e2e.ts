@@ -738,3 +738,43 @@ test("a deleted Synced note comes back with Undo, and from the account's Trash",
   await notes.filter({ hasText: "Garden plan" }).click();
   await expect(editor(page)).toContainText("tomatoes");
 });
+
+test("deleting the account signs out, keeps this device's notes as Local only, and signing in again starts empty", async ({ page }, testInfo) => {
+  const email = await signIn(page, "leaving");
+  const id = await createNote(page);
+  await editor(page).fill("Leaving plan\nexport first");
+  await waitForStoredContent(page, id, "Leaving plan\nexport first");
+  await page.getByRole("button", { name: "Local only" }).click();
+  await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
+  await expect(syncStatus(page)).toHaveText("Synced");
+
+  await page.getByRole("button", { name: "settings" }).click();
+  await page.getByRole("tab", { name: "Account" }).click();
+  await expect(page.getByText("Export your notes first from")).toBeVisible();
+  await capture(page, testInfo, "account-settings");
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  const confirmation = page.getByRole("alertdialog", { name: "Delete your account?" });
+  const action = confirmation.getByRole("button", { name: "Delete my account" });
+  await expect(action).toBeDisabled();
+  await confirmation.getByRole("textbox").fill(email);
+  // Not full page: resizing the window would swap the Settings dialog for its sheet and close this one.
+  await page.screenshot({ path: testInfo.outputPath("account-delete-dialog.png") });
+  await action.click();
+
+  await expect(page.getByText("Your account is being deleted. This device keeps its notes as Local only.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  // Listed while signed out, so it now belongs to the Local user.
+  await expect.poll(async () => (await readStoredNote(page, id))?.cloudStatus).toBe("local");
+  await expect(page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: "Leaving plan" })).toHaveCount(1);
+
+  // The same email makes a new, empty account, which offers to bring in the note this device kept.
+  await page.goto("/signin");
+  await page.getByLabel("Test email").fill(email);
+  await page.getByRole("button", { name: "Test sign in" }).click();
+  const offer = page.getByRole("dialog", { name: "Bring in notes from this device?" });
+  await expect(offer).toContainText("1 note written on this device");
+  await offer.getByRole("button", { name: "Not now" }).click();
+  await expect(page.getByText("No notes")).toBeVisible();
+  await page.goto("/trash");
+  await expect(page.getByText("Trash is empty")).toBeVisible();
+});

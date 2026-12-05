@@ -26,6 +26,9 @@ const schema = defineSchema({
     emailVerificationTime: v.optional(v.number()),
     image: v.optional(v.string()),
     name: v.optional(v.string()),
+    // Set when the person deletes their account; it reads as signed out
+    // while convex/account.ts erases everything it owns.
+    deletingAt: v.optional(v.number()),
   }).index("email", ["email"]),
   notes: defineTable({
     userId: v.id("users"),
