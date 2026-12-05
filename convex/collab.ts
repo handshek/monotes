@@ -12,6 +12,7 @@ import {
   STEPS_PAGE_SIZE,
   composeDescs,
   isHumanClientId,
+  isNoteId,
   lateHumanOverlap,
   normalizeLineEndings,
   parseChanges,
@@ -36,8 +37,6 @@ import {
   removeGrantsForNote,
   textAtVersion,
 } from "./lib/history";
-
-const NOTE_ID_PATTERN = /^[0-9A-Za-z]{10}$/;
 
 const isAgentClient = (clientId: string) => clientId.startsWith("agent:");
 
@@ -299,7 +298,7 @@ export const enable = mutation({
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
-    if (!NOTE_ID_PATTERN.test(args.noteId)) return { status: "invalid" as const };
+    if (!isNoteId(args.noteId)) return { status: "invalid" as const };
     const localText = normalizeLineEndings(args.localText);
     if (localText.length > MAX_NOTE_CHARS) return { status: "too_large" as const };
     const existing = await findOwnedNote(ctx, userId, args.noteId);

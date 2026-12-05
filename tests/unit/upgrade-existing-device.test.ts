@@ -99,12 +99,12 @@ describe("the new upload against a cloud row from before revisions", () => {
   it("never overwrites it blind: first contact conflicts, then the upload lands on revision 0", async () => {
     const t = setup();
     const { userId, as } = await signIn(t);
-    await t.run((ctx) => ctx.db.insert("notes", { userId, noteId: "n", content: "cloud text", updatedAt: 150 }));
+    await t.run((ctx) => ctx.db.insert("notes", { userId, noteId: "Note000001", content: "cloud text", updatedAt: 150 }));
 
-    const first = await as.mutation(api.notes.uploadNote, { noteId: "n", content: "device text", updatedAt: 200, baseRevision: null });
-    const second = await as.mutation(api.notes.uploadNote, { noteId: "n", content: "device text", updatedAt: 200, baseRevision: 0 });
+    const first = await as.mutation(api.notes.uploadNote, { noteId: "Note000001", content: "device text", updatedAt: 200, baseRevision: null });
+    const second = await as.mutation(api.notes.uploadNote, { noteId: "Note000001", content: "device text", updatedAt: 200, baseRevision: 0 });
     // A tab still running the previous release saves through the old mutation.
-    await as.mutation(api.notes.syncNote, { noteId: "n", content: "old tab text", updatedAt: 250 });
+    await as.mutation(api.notes.syncNote, { noteId: "Note000001", content: "old tab text", updatedAt: 250 });
     const row = await t.run((ctx) => ctx.db.query("notes").first());
 
     expect(first).toMatchObject({ status: "conflict", cloud: { content: "cloud text", revision: 0 } });

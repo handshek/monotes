@@ -1,3 +1,4 @@
+import { MAX_NOTE_CHARS, isNoteId } from "../../convex/lib/collabCore";
 import type { CloudVersion, NoteCloud, UploadOptions, UploadResult } from "../../src/lib/note-cloud";
 
 interface CloudRow {
@@ -27,6 +28,8 @@ export class MemoryCloud implements NoteCloud {
       throw new Error("network");
     }
     if (this.signedOut) return { status: "signed_out" };
+    if (!isNoteId(note.id)) return { status: "invalid" };
+    if (note.content.length > MAX_NOTE_CHARS) return { status: "too_large" };
     const row = this.rows.get(note.id);
     if (!row) return this.write(note, 1);
     if (row.connected) return { status: "connected" };

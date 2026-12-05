@@ -3,6 +3,7 @@ import { api } from "../../convex/_generated/api";
 import { convexNoteCloud, type NoteCloud } from "../../src/lib/note-cloud";
 import { enableNote, setup, signIn } from "./backend-helpers";
 import { MemoryCloud } from "./memory-cloud";
+import { MAX_NOTE_CHARS } from "../../convex/lib/collabCore";
 
 const NOTE = "Note000001";
 const note = (content: string, updatedAt = 1) => ({ id: NOTE, content, updatedAt });
@@ -108,6 +109,26 @@ describe.each([
     const { cloud, connect } = await harness();
     await connect(NOTE, "shared");
     expect(await cloud.upload(note("whole note"), background)).toEqual({ status: "connected" });
+  });
+
+  it("refuses a note over the connected-note length limit, new or existing, without writing", async () => {
+    const { cloud, read } = await harness();
+    const tooLong = "a".repeat(MAX_NOTE_CHARS + 1);
+    expect(await cloud.upload(note(tooLong), background)).toEqual({ status: "too_large" });
+    expect(await read(NOTE)).toBeNull();
+    await cloud.upload(note("first"), background);
+    expect(await cloud.upload(note(tooLong), { baseRevision: 1 })).toEqual({ status: "too_large" });
+    expect(await read(NOTE)).toBe("first");
+    const longest = "a".repeat(MAX_NOTE_CHARS);
+    expect(await cloud.upload(note(longest), { baseRevision: 1 })).toEqual({ status: "ok", revision: 2 });
+  });
+
+  it("refuses a note id that no device would generate", async () => {
+    const { cloud, read } = await harness();
+    for (const id of ["short", "Note00000001", "Note/00001", ""]) {
+      expect(await cloud.upload({ id, content: "text", updatedAt: 1 }, background)).toEqual({ status: "invalid" });
+      expect(await read(id)).toBeNull();
+    }
   });
 
   it("reports a signed-out session", async () => {

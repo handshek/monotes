@@ -46,6 +46,8 @@ const UPLOAD_STATUS: Record<UploadStatus, { label: string; tone: StatusValue }> 
   syncing: { label: "Syncing", tone: "running" },
   waiting: { label: "Waiting to upload", tone: "paused" },
   sign_in: { label: "Sign in to sync", tone: "warn" },
+  too_large: { label: "Too long to sync", tone: "warn" },
+  invalid: { label: "Can’t sync", tone: "fail" },
 };
 
 function connectionLabel(status: SessionStatus | null): string {

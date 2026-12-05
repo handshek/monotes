@@ -1,6 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { MAX_NOTE_CHARS, isNoteId } from "./lib/collabCore";
 import { removeGrantsForNote } from "./lib/history";
 
 // Connected notes accept changes only through versioned collaboration
@@ -74,6 +75,9 @@ export const uploadNote = mutation({
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
+    if (!isNoteId(args.noteId)) return { status: "invalid" as const };
+    // The same limit as a connected note, so any Synced note can be connected.
+    if (args.content.length > MAX_NOTE_CHARS) return { status: "too_large" as const };
 
     const existing = await ctx.db
       .query("notes")
