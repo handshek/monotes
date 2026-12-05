@@ -51,7 +51,7 @@ test("deleting a Local only note names it and takes its Kept text with it", asyn
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
   const confirmation = page.getByRole("alertdialog", { name: "Delete “Groceries for Sunday”?" });
   await expect(confirmation).toBeVisible();
-  await expect(confirmation).toContainText("It’s removed from this device, with any text Monotes kept for it. This can’t be undone.");
+  await expect(confirmation).toContainText("It moves to Trash on this device, with any text Monotes kept for it, and is erased 30 days later.");
   await capture(page, testInfo, "delete-local-note-dialog");
 
   await confirmation.getByRole("button", { name: "Delete note", exact: true }).click();

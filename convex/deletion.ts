@@ -1,9 +1,10 @@
+import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { batchBytes, removeGrantsForNote } from "./lib/history";
-import { patchNote } from "./lib/noteListing";
+import { batchBytes, findOwnedNote, removeGrantsForNote } from "./lib/history";
+import { listingOf, patchNote } from "./lib/noteListing";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -155,5 +156,83 @@ export const backfillPurgeDates = internalMutation({
     } else {
       await purgeSoon(ctx);
     }
+  },
+});
+
+/* How many deleted notes the Trash lists, most recently deleted first. */
+export const TRASH_LIMIT = 100;
+
+/* Whether a deleted note can still be restored: its content isn't erased and its erasure date hasn't passed. */
+function inGraceWindow(note: Doc<"notes">, now: number) {
+  return !!note.deletedAt && !note.purgedAt && note.purgeAt !== undefined && note.purgeAt > now;
+}
+
+/*
+ * The account's deleted notes that still have their content, most recently
+ * deleted first, with the start of their text. A note whose erasure date has
+ * passed but which the hourly job hasn't reached yet is listed too; the
+ * client hides it, since a query can't watch the clock.
+ */
+export const listDeletedNotes = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return null;
+    const notes = await ctx.db
+      .query("notes")
+      .withIndex("by_user_and_purge_at", (q) => q.eq("userId", userId).gte("purgeAt", 0))
+      .order("desc")
+      .take(TRASH_LIMIT);
+    return {
+      account: userId as string,
+      notes: notes.flatMap((note) =>
+        note.deletedAt && note.purgeAt !== undefined && !note.purgedAt
+          ? [
+              {
+                noteId: note.noteId,
+                deletedAt: note.deletedAt,
+                purgeAt: note.purgeAt,
+                connected: !!note.collab,
+                head: listingOf(note.content).head,
+              },
+            ]
+          : [],
+      ),
+    };
+  },
+});
+
+/*
+ * Bring a deleted note back into the account during its grace window, with its
+ * text and history. A connected note comes back connected, but agents lost
+ * access when it was deleted and need it granted again.
+ */
+export const restoreNote = mutation({
+  args: { noteId: v.string() },
+  handler: async (ctx, { noteId }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return { status: "signed_out" as const };
+    const note = await findOwnedNote(ctx, userId, noteId);
+    if (!note) return { status: "missing" as const };
+    if (!note.deletedAt) return { status: "restored" as const, connected: !!note.collab };
+    if (!inGraceWindow(note, Date.now())) return { status: "erased" as const };
+    await patchNote(ctx, note, UNDELETED);
+    return { status: "restored" as const, connected: !!note.collab };
+  },
+});
+
+/* Erase a deleted note now instead of at the end of its grace window. A live note is refused. */
+export const deleteForever = mutation({
+  args: { noteId: v.string() },
+  handler: async (ctx, { noteId }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return { status: "signed_out" as const };
+    const note = await findOwnedNote(ctx, userId, noteId);
+    if (!note || !note.deletedAt) return { status: "missing" as const };
+    if (!note.purgedAt) {
+      await patchNote(ctx, note, { purgeAt: Math.min(note.purgeAt ?? Infinity, Date.now()) });
+      await purgeSoon(ctx);
+    }
+    return { status: "erasing" as const };
   },
 });

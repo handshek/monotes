@@ -52,7 +52,8 @@ const schema = defineSchema({
   })
     .index("by_user", ["userId"])
     .index("by_user_and_noteId", ["userId", "noteId"])
-    .index("by_purge_at", ["purgeAt"]),
+    .index("by_purge_at", ["purgeAt"])
+    .index("by_user_and_purge_at", ["userId", "purgeAt"]),
   // What a list of notes shows, kept apart from the note so listing an
   // account's notes never reads their text. Written with every change to a
   // note (convex/lib/noteListing.ts); a deleted note has none.

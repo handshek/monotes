@@ -81,8 +81,23 @@ export interface PendingUpload {
   clock: number;
 }
 
+/*
+ * A Local only note deleted on this device, kept with its Kept text until
+ * its grace window ends (src/lib/trash.ts). Synced and connected notes go to
+ * the account's Trash instead.
+ */
+export interface TrashedNote {
+  id: string;
+  owner: string;
+  note: NoteContent;
+  kept: Omit<RecoveryRecord, "id">[];
+  deletedAt: number;
+  purgeAt: number;
+}
+
 class MonotesLocalDB extends Dexie {
   notes!: Table<NoteContent, string>;
+  trash!: Table<TrashedNote, string>;
   pendingUploads!: Table<PendingUpload, string>;
   collabClients!: Table<CollabClientRecord, [string, string]>;
   recoveries!: Table<RecoveryRecord, number>;
@@ -156,6 +171,11 @@ class MonotesLocalDB extends Dexie {
     this.version(7).upgrade(async (tx) => {
       const notes = new Set(await tx.table("notes").toCollection().primaryKeys());
       await tx.table("recoveries").filter((record: RecoveryRecord) => !notes.has(record.noteId)).delete();
+    });
+
+    // Version 8: a Trash for Local only notes, listed per owner.
+    this.version(8).stores({
+      trash: "id,purgeAt,[owner+deletedAt]",
     });
 
     // A tab still running a release from before owners can reopen this

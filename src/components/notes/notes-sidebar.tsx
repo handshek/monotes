@@ -61,6 +61,7 @@ import { useUploadQueue } from "@/contexts/upload-queue-context";
 import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
 import { forgetLocalNote } from "@/lib/collab/store";
+import { purgeLocalTrash, restoreLocalNote, trashLocalNote } from "@/lib/trash";
 
 /* Where a note lives, which decides what deleting it does: Local only, in the account, or connected for agents. */
 type NotePlace = "device" | "account" | "connected";
@@ -74,11 +75,11 @@ interface DeleteTarget {
 }
 
 const DELETE_EFFECT: Record<NotePlace, string> = {
-  device: "It’s removed from this device, with any text Monotes kept for it. This can’t be undone.",
+  device: "It moves to Trash on this device, with any text Monotes kept for it, and is erased 30 days later.",
   account:
-    "It’s removed from your account and this device now. Monotes erases the cloud copy 30 days later. A device that already has a copy keeps it, as Local only.",
+    "It leaves your account and this device now and moves to Trash. Monotes erases the cloud copy 30 days later. A device that already has a copy keeps it, as Local only.",
   connected:
-    "It’s removed from your account and this device now, and agents lose access to it. Monotes erases the cloud copy and its history 30 days later.",
+    "It leaves your account and this device now, and agents lose access to it. It stays in Trash for 30 days, then Monotes erases it and its history.",
 };
 
 export default function NotesSidebar() {
@@ -97,6 +98,7 @@ export default function NotesSidebar() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const deleteCloudNote = useMutation(api.collab.deleteCloudNote);
+  const restoreCloudNote = useMutation(api.deletion.restoreNote);
   const queue = useUploadQueue();
 
   const { notes = [] } = useNoteList();
@@ -129,6 +131,11 @@ export default function NotesSidebar() {
     setOpenMobile(false);
     setSearchOpen(true);
   };
+
+  // Local only notes past their 30 days in Trash are erased whenever the app opens.
+  useEffect(() => {
+    void purgeLocalTrash();
+  }, []);
 
   useEffect(() => {
     const handleSearchShortcut = (event: KeyboardEvent) => {
@@ -193,9 +200,22 @@ export default function NotesSidebar() {
   };
 
   // A refusal is thrown, so the dialog stays open and says why nothing was deleted.
-  const handleDeleteNote = async ({ id, title, place, here }: DeleteTarget) => {
+  const undoDelete = async ({ id, title, place }: DeleteTarget) => {
+    const restored =
+      place === "device"
+        ? await restoreLocalNote(id)
+        : await restoreCloudNote({ noteId: id }).then(
+            (result) => result.status === "restored",
+            () => false,
+          );
+    if (restored) toast.success(`Restored “${title}”.`, { id: `note-deleted-${id}` });
+    else toast.fail(`Couldn’t restore “${title}”. Find it in Trash.`, { id: `note-deleted-${id}` });
+  };
+
+  const handleDeleteNote = async (target: DeleteTarget) => {
+    const { id, title, place, here } = target;
     if (place === "device") {
-      await forgetLocalNote(id);
+      await trashLocalNote(id);
     } else {
       // The server confirms first: agent access ends, and the account forgets
       // the note, only once it does, so nothing leaves this device before then.
@@ -217,6 +237,12 @@ export default function NotesSidebar() {
         );
       }
     }
+    // On a phone the drawer would cover the toast and its Undo.
+    setOpenMobile(false);
+    toast(`Moved “${title}” to Trash.`, {
+      id: `note-deleted-${id}`,
+      action: { label: "Undo", onClick: () => void undoDelete(target) },
+    });
     if (currentNoteId === id) {
       router.push("/");
     }
@@ -259,6 +285,18 @@ export default function NotesSidebar() {
               <span aria-hidden="true" className="ms-auto pointer-coarse:hidden">
                 <Kbd keys="mod+k" />
               </span>
+            </Button>
+            <Button
+              variant="ghost"
+              className="w-full justify-start"
+              aria-current={pathname === "/trash" ? "page" : undefined}
+              onClick={() => {
+                setOpenMobile(false);
+                router.push("/trash");
+              }}
+            >
+              <Icon icon={TrashCan} />
+              Trash
             </Button>
           </div>
           {/* With no notes the page itself says so and offers the first one; the sidebar stays quiet. */}
