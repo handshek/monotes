@@ -361,7 +361,17 @@ test("a Synced note follows its owner to another device and neither copy loses t
     await otherContext.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
     const other = await otherContext.newPage();
     await signIn(other, "sync", email);
-    await other.goto(`/${id}`);
+
+    // A device that has never held the note lists it, with no search and no link.
+    const homeList = other.getByRole("region", { name: "Your Notes", exact: true });
+    await expect(homeList.getByRole("link", { name: "from the first device" })).toBeVisible();
+    await other.getByRole("button", { name: "Search", exact: true }).click();
+    const search = other.getByRole("dialog", { name: "Search notes", exact: true });
+    await expect(search.getByRole("option", { name: "from the first device" })).toBeVisible();
+    await other.keyboard.press("Escape");
+    await expect(search).toBeHidden();
+    await other.getByRole("list", { name: "Notes", exact: true }).getByRole("link", { name: "from the first device" }).click();
+    await expect(other).toHaveURL(new RegExp(`/${id}$`));
     await expect(editor(other)).toContainText("from the first device");
 
     // An edit reaches the first device while its note is open, with its cursor left alone.
@@ -383,6 +393,36 @@ test("a Synced note follows its owner to another device and neither copy loses t
     await expect(editor(other)).toContainText("offline typing", { timeout: 15_000 });
     await page.getByRole("button", { name: "Review kept text" }).click();
     await expect(page.getByRole("dialog")).toContainText("and more");
+  } finally {
+    await otherContext.close();
+  }
+});
+
+test("a device deletes a Synced note it has never opened", async ({ page, browser }) => {
+  const email = await signIn(page, "unopened");
+  const id = await createNote(page);
+  await editor(page).fill("delete me from elsewhere");
+  await waitForStoredContent(page, id, "delete me from elsewhere");
+  await page.getByRole("button", { name: "Local only" }).click();
+  await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
+  await expect(syncStatus(page)).toHaveText("Synced");
+
+  const otherContext = await browser.newContext();
+  try {
+    await otherContext.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
+    const other = await otherContext.newPage();
+    await signIn(other, "unopened", email);
+    const row = other.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: "delete me from elsewhere" });
+    await row.hover();
+    await row.getByRole("button", { name: "Options" }).click();
+    await other.getByRole("menuitem", { name: "Delete" }).click();
+    await other.getByRole("alertdialog").getByRole("button", { name: "Yes, delete note" }).click();
+    await expect(row).toHaveCount(0);
+    await expect(other.getByRole("region", { name: "Your Notes", exact: true }).getByText("No notes yet.")).toBeVisible();
+
+    // The first device keeps its copy, as Local only, under the existing rule.
+    await expect(page.getByRole("button", { name: "Local only" })).toBeVisible({ timeout: 15_000 });
+    await expect(editor(page)).toContainText("delete me from elsewhere");
   } finally {
     await otherContext.close();
   }

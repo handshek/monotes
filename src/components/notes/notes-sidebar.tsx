@@ -46,10 +46,10 @@ import {
   User,
 } from "@/components/sodium/icon";
 import { toast } from "@/components/sodium/ui/toast";
-import { createNewNote, listOwnerNotes } from "@/lib/local-notes";
-import { setCurrentOwner, useCurrentOwner } from "@/lib/current-owner";
+import { createNewNote, getNote } from "@/lib/local-notes";
+import { setCurrentOwner } from "@/lib/current-owner";
 import { getDB, LOCAL_OWNER } from "@/lib/local-db";
-import { useLiveQuery } from "dexie-react-hooks";
+import { useNoteList } from "@/hooks/useNoteList";
 import { generateSlug } from "@/lib/ids";
 import { summarizeNote, UNTITLED_NOTE } from "@/lib/note-summary";
 import { Authenticated, Unauthenticated, useMutation, useQuery } from "convex/react";
@@ -77,13 +77,7 @@ export default function NotesSidebar() {
   const [noteToDelete, setNoteToDelete] = useState<string | null>(null);
   const deleteCloudNote = useMutation(api.collab.deleteCloudNote);
 
-  // Use Dexie's liveQuery for automatic reactivity
-  const owner = useCurrentOwner();
-  const notes =
-    useLiveQuery(
-      async () => (owner ? listOwnerNotes(owner) : []),
-      [owner],
-    ) || [];
+  const { notes = [] } = useNoteList();
 
   const handleSignOut = async () => {
     try {
@@ -170,27 +164,32 @@ export default function NotesSidebar() {
   };
 
   const handleDeleteNote = async (id: string) => {
-    const note = await getDB().notes.get(id);
-    if (note?.collab) {
-      // Agent access ends only once the server confirms the deletion, so a
-      // shared note is never removed from this device before that.
+    const note = await getNote(id);
+    if (!note || note.collab) {
+      // The server confirms first. A note only in the account has nothing
+      // here to remove, and agent access to a connected note ends only once
+      // the server confirms, so it never leaves this device before that.
       if (!navigator.onLine) {
-        toast.fail("Connect to the internet to delete a note shared with agents.");
+        toast.fail(
+          note
+            ? "Connect to the internet to delete a note shared with agents."
+            : "Connect to the internet to delete this note from your account.",
+        );
         return;
       }
       try {
         const result = await deleteCloudNote({ noteId: id });
         if (result.status === "signed_out") {
-          toast.fail("Sign in to delete a note shared with agents.");
+          toast.fail(note ? "Sign in to delete a note shared with agents." : "Sign in to delete this note from your account.");
           return;
         }
       } catch {
         toast.fail("Couldn’t delete this note. Try again.");
         return;
       }
-      await forgetLocalNote(id);
+      if (note) await forgetLocalNote(id);
     } else {
-      if (note && note.cloudStatus !== "local") {
+      if (note.cloudStatus !== "local") {
         // This deletion mustn't read as one from another device while it runs.
         await getDB().notes.update(id, { cloudStatus: "local" });
         try {

@@ -1,6 +1,8 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { v } from "convex/values";
+import { insertNote, patchNote, writeListing } from "./lib/noteListing";
 
 /*
  * Upload an ordinary note, checking it was edited from the latest cloud text.
@@ -30,7 +32,7 @@ export const uploadNote = mutation({
       .first();
 
     if (!existing) {
-      await ctx.db.insert("notes", {
+      await insertNote(ctx, {
         userId,
         noteId: args.noteId,
         content: args.content,
@@ -54,7 +56,7 @@ export const uploadNote = mutation({
       }
     }
 
-    await ctx.db.patch(existing._id, {
+    await patchNote(ctx, existing, {
       content: args.content,
       updatedAt: args.updatedAt,
       revision: revision + 1,
@@ -65,45 +67,48 @@ export const uploadNote = mutation({
 });
 
 /*
- * List all user's notes (excluding soft-deleted)
+ * The signed-in account's notes, newest first, so a device can list notes it
+ * doesn't hold yet. Each carries only the start of its text, read from its
+ * listing rather than the note; the whole text comes once, from openContent,
+ * when the note is opened. Deleted notes are left out, and connected notes
+ * are included. The account comes back with them so the device can check
+ * they belong to the owner it is showing.
  */
 export const listUserNotes = query({
   args: {},
   handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) {
-      return [];
+      return null;
     }
 
-    const notes = await ctx.db
-      .query("notes")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
+    const listings = await ctx.db
+      .query("noteListings")
+      .withIndex("by_user_updated", (q) => q.eq("userId", userId))
+      .order("desc")
       .collect();
 
-    // Filter out soft-deleted notes and sort by updatedAt descending
-    return notes
-      .filter((notes) => !notes.deletedAt)
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+    return {
+      account: userId,
+      notes: listings.map(({ noteId, head, words, updatedAt }) => ({ noteId, head, words, updatedAt })),
+    };
   },
 });
 
 /*
- * The ids of a user's notes, without their text
+ * Write a listing for every note stored before listings existed. Run once
+ * per deployment with `bunx convex run notes:backfillListings`; running it
+ * again changes nothing.
  */
-export const listNoteIds = query({
-  args: {},
-  handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) {
-      return [];
+export const backfillListings = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, { cursor }) => {
+    // Small pages, since each note is read whole.
+    const page = await ctx.db.query("notes").paginate({ cursor: cursor ?? null, numItems: 10 });
+    for (const note of page.page) await writeListing(ctx, note);
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.notes.backfillListings, { cursor: page.continueCursor });
     }
-
-    const notes = await ctx.db
-      .query("notes")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
-
-    return notes.filter((note) => !note.deletedAt).map((note) => note.noteId);
   },
 });
 

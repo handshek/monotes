@@ -48,6 +48,19 @@ const schema = defineSchema({
   })
     .index("by_user", ["userId"])
     .index("by_user_and_noteId", ["userId", "noteId"]),
+  // What a list of notes shows, kept apart from the note so listing an
+  // account's notes never reads their text. Written with every change to a
+  // note (convex/lib/noteListing.ts); a deleted note has none.
+  noteListings: defineTable({
+    userId: v.id("users"),
+    note: v.id("notes"),
+    noteId: v.string(),
+    head: v.string(),
+    words: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_note", ["note"])
+    .index("by_user_updated", ["userId", "updatedAt"]),
   // Accepted updates; each batch covers versions fromVersion+1..toVersion.
   noteSteps: defineTable({
     note: v.id("notes"),

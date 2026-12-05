@@ -36,6 +36,7 @@ import {
   removeGrantsForNote,
   textAtVersion,
 } from "./lib/history";
+import { insertNote, patchNote } from "./lib/noteListing";
 
 const NOTE_ID_PATTERN = /^[0-9A-Za-z]{10}$/;
 
@@ -332,10 +333,10 @@ export const enable = mutation({
     const collab = { epoch, version: 0, enabledAt: now };
     let note: Id<"notes">;
     if (existing) {
-      await ctx.db.patch(existing._id, { content: chosen, updatedAt: now, deletedAt: undefined, collab });
+      await patchNote(ctx, existing, { content: chosen, updatedAt: now, deletedAt: undefined, collab });
       note = existing._id;
     } else {
-      note = await ctx.db.insert("notes", { userId, noteId: args.noteId, content: chosen, updatedAt: now, collab });
+      note = await insertNote(ctx, { userId, noteId: args.noteId, content: chosen, updatedAt: now, collab });
     }
     await insertCheckpoint(ctx, {
       note,
@@ -516,7 +517,7 @@ export const deleteCloudNote = mutation({
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
-    if (!note.deletedAt) await ctx.db.patch(note._id, { deletedAt: Date.now() });
+    if (!note.deletedAt) await patchNote(ctx, note, { deletedAt: Date.now() });
     await removeGrantsForNote(ctx, note._id);
     return { status: "deleted" as const };
   },
