@@ -13,4 +13,4 @@ Runs: 3 per side, alternated master/branch. Every run gave identical bytes, beca
 | Burst, checkpoints saved | 1,005 | 12 |
 | Spread, total | 5,189,935 B | 5,189,935 B |
 
-Limiter: before the change, one full copy of the note (about 51 KB) per agent edit. After it, the steps (about 317 B each) and activity rows (about 242 B each) dominate, plus one checkpoint about every 80 edits, when a tenth of the text has changed. Spread-out edits still save one checkpoint each; the 30-day retention bounds those instead.
+Limiter: before the change, one full copy of the note (about 51 KB) per agent edit. After it, the steps (about 317 B each) and activity rows (about 242 B each) dominate, plus 12 checkpoints over the run: the periodic one every 200 versions that master also saves, and a new agent checkpoint each time the 10-minute sharing window ends (the run lasts 20 minutes; each edit changes 2 characters, so the one-tenth rule never fires). Spread-out edits still save one checkpoint each; the 30-day retention bounds those instead.
