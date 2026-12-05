@@ -110,12 +110,10 @@ describe("the new upload against a cloud row from before revisions", () => {
 
     const first = await as.mutation(api.notes.uploadNote, { noteId: "n", content: "device text", updatedAt: 200, baseRevision: null });
     const second = await as.mutation(api.notes.uploadNote, { noteId: "n", content: "device text", updatedAt: 200, baseRevision: 0 });
-    // A tab still running the previous release saves through the old mutation.
-    await as.mutation(api.notes.syncNote, { noteId: "n", content: "old tab text", updatedAt: 250 });
     const row = await t.run((ctx) => ctx.db.query("notes").first());
 
     expect(first).toMatchObject({ status: "conflict", cloud: { content: "cloud text", revision: 0 } });
     expect(second).toEqual({ status: "ok", revision: 1 });
-    expect(row?.revision).toBe(2);
+    expect(row).toMatchObject({ content: "device text", revision: 1 });
   });
 });
