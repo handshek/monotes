@@ -90,7 +90,10 @@ export default function NotesSidebar() {
   const { syncNow } = useNoteSync();
   const [searchOpen, setSearchOpen] = useState(false);
   const searchTrigger = useRef<HTMLButtonElement>(null);
-  const searchReturnFocus = useRef<HTMLElement | null>(null);
+  const searchOpener = useRef<HTMLElement | null>(null);
+  // Crossing the phone breakpoint rebuilds the sidebar, so what opened search can be gone by the time it closes.
+  const findSearchOpener = () =>
+    searchOpener.current?.isConnected ? searchOpener.current : searchTrigger.current;
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const deleteCloudNote = useMutation(api.collab.deleteCloudNote);
@@ -122,7 +125,7 @@ export default function NotesSidebar() {
   };
 
   const onSearch = () => {
-    searchReturnFocus.current = searchTrigger.current;
+    searchOpener.current = searchTrigger.current;
     setOpenMobile(false);
     setSearchOpen(true);
   };
@@ -145,7 +148,7 @@ export default function NotesSidebar() {
       if (searchOpen) {
         setSearchOpen(false);
       } else {
-        searchReturnFocus.current = document.activeElement instanceof HTMLElement
+        searchOpener.current = document.activeElement instanceof HTMLElement
           ? document.activeElement : null;
         setOpenMobile(false);
         setSearchOpen(true);
@@ -390,7 +393,7 @@ export default function NotesSidebar() {
         open={searchOpen}
         onOpenChange={setSearchOpen}
         onSelect={openNote}
-        returnFocusRef={searchReturnFocus}
+        findOpener={findSearchOpener}
       />
     </>
   );
