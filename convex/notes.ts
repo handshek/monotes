@@ -2,6 +2,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
+import { UNDELETED } from "./deletion";
 import { insertNote, patchNote, writeListing } from "./lib/noteListing";
 
 /*
@@ -60,7 +61,7 @@ export const uploadNote = mutation({
       content: args.content,
       updatedAt: args.updatedAt,
       revision: revision + 1,
-      deletedAt: undefined,
+      ...UNDELETED,
     });
     return { status: "ok" as const, revision: revision + 1 };
   },

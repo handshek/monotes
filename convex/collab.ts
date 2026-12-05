@@ -33,10 +33,10 @@ import {
   isCollabNote,
   loadUpdates,
   measureBatch,
-  removeGrantsForNote,
   textAtVersion,
 } from "./lib/history";
 import { insertNote, patchNote } from "./lib/noteListing";
+import { markDeleted, UNDELETED } from "./deletion";
 
 const NOTE_ID_PATTERN = /^[0-9A-Za-z]{10}$/;
 
@@ -333,7 +333,7 @@ export const enable = mutation({
     const collab = { epoch, version: 0, enabledAt: now };
     let note: Id<"notes">;
     if (existing) {
-      await patchNote(ctx, existing, { content: chosen, updatedAt: now, deletedAt: undefined, collab });
+      await patchNote(ctx, existing, { content: chosen, updatedAt: now, ...UNDELETED, collab });
       note = existing._id;
     } else {
       note = await insertNote(ctx, { userId, noteId: args.noteId, content: chosen, updatedAt: now, collab });
@@ -506,9 +506,10 @@ export const restoreCheckpoint = mutation({
 });
 
 /*
- * Delete a note's cloud copy. A connected note keeps its collaboration
- * marker as a tombstone so late or legacy writes cannot bring it back, and
- * every agent grant on it is removed in the same transaction.
+ * Delete a note's cloud copy. Every agent grant on it ends in the same
+ * transaction, and its content and history are erased after the grace
+ * window. A connected note keeps its collaboration marker as a tombstone
+ * so late or legacy writes cannot bring it back.
  */
 export const deleteCloudNote = mutation({
   args: { noteId: v.string() },
@@ -517,8 +518,7 @@ export const deleteCloudNote = mutation({
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
-    if (!note.deletedAt) await patchNote(ctx, note, { deletedAt: Date.now() });
-    await removeGrantsForNote(ctx, note._id);
+    await markDeleted(ctx, note);
     return { status: "deleted" as const };
   },
 });

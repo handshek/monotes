@@ -44,6 +44,11 @@ describe("an existing device opens the new release", () => {
       { id: "unbacked", content: "unbacked text", updatedAt: 100, cloudStatus: "synced" },
       { id: "plain", content: "local text", updatedAt: 100, cloudStatus: "local" },
     ]);
+    // Kept text for a note on the device, and for one deleted before deletion took its Kept text too.
+    await old.table("recoveries").bulkAdd([
+      { noteId: "plain", text: "kept for plain", reason: "unmerged", createdAt: 1 },
+      { noteId: "deleted_long_ago", text: "left behind", reason: "unmerged", createdAt: 1 },
+    ]);
     const originals = new Map((await old.table("notes").toArray()).map((n) => [n.id, n.content]));
 
     // An old tab stays open while the new release opens in another.
@@ -57,6 +62,7 @@ describe("an existing device opens the new release", () => {
       .catch((error: Error) => `failed: ${error.name}`);
     expect(oldWrite).toBe("saved");
     expect((await db.notes.get("from_old_tab"))?.owner).toBeUndefined();
+    expect((await db.recoveries.toArray()).map((r) => r.text)).toEqual(["kept for plain"]);
 
     // A confirmed sign-in; the account's cloud holds these notes.
     const held = ["newer_here", "newer_there", "ai", "connected"];
