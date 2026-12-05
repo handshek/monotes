@@ -30,6 +30,7 @@
     "convex": "^1.25.4",
     "dexie": "^4.2.0",
     "dexie-react-hooks": "^4.2.0",
+    "fflate": "^0.8.3",
     "lucide-react": "^1.52.0",
     "nanoid": "^5.1.5",
     "next": "16.0.9",
