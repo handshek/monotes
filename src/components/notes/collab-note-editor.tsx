@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useConvex } from "convex/react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/sodium/ui/toast";
@@ -15,12 +15,14 @@ import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
 import NotesMetadataBar from "./notes-metadata-bar";
 import RecoveryNotice from "./recovery-notice";
 import WelcomeDialog from "./welcome-dialog";
+import NotePreview from "./note-preview";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/sodium/ui/alert";
 import { Button } from "@/components/sodium/ui/button";
 import { useEditorSettings } from "@/contexts/editor-settings-context";
 import { useDistractionFree } from "@/contexts/distraction-free-context";
 import { useNoteSync } from "@/contexts/note-sync-context";
 import { useVimCommands } from "@/hooks/useVimCommands";
+import { useNotePreview } from "@/hooks/useNotePreview";
 import { agentMarks } from "@/lib/collab/agent-marks";
 import { CollabSession, type SessionStatus } from "@/lib/collab/session";
 import type { RestoreReadiness } from "./note-history-dialog";
@@ -94,6 +96,17 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
 
   useVimCommands(settings.vimMode, settings.vimCommands, handleSave);
 
+  const focusEditor = useCallback(() => viewRef.current?.focus(), []);
+  const preview = useNotePreview({ noteId, focusEditor, save: handleSave });
+  // The preview follows the shared text, agent edits included, while it is open. Read before paint, so it
+  // never shows empty, and again when live editing reopens with a new editor.
+  const [previewText, setPreviewText] = useState("");
+  const previewOpenRef = useRef(false);
+  useLayoutEffect(() => {
+    previewOpenRef.current = preview.open;
+    if (preview.open) setPreviewText(viewRef.current?.state.doc.toString() ?? fallbackText);
+  }, [preview.open, fallbackText, phase]);
+
   useEffect(() => {
     registerSync(noteId, async () => {
       await sessionRef.current?.flush();
@@ -152,6 +165,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
             agentMarks(),
             EditorView.updateListener.of((update) => {
               session?.handleUpdate(update);
+              if (update.docChanged && previewOpenRef.current) setPreviewText(update.state.doc.toString());
               if (update.docChanged && update.transactions.some((tr) => tr.isUserEvent("input") || tr.isUserEvent("delete"))) {
                 distractionRef.current();
               }
@@ -235,6 +249,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
           cloudStatus="synced"
           noteId={noteId}
           connected={{ status, epoch, flushForRestore }}
+          preview={preview}
         />
         {status?.storageError && (
           <Alert status="fail" className={alertClass}>
@@ -344,7 +359,8 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
             {fallbackText && <pre className={fallbackClass}>{fallbackText}</pre>}
           </>
         )}
-        <div ref={containerRef} className="cm-container" />
+        {preview.open && <NotePreview text={previewText} />}
+        <div ref={containerRef} className={preview.open ? "cm-container hidden" : "cm-container"} />
       </div>
     </div>
   );

@@ -17,7 +17,7 @@ import {
 } from "@/components/sodium/ui/dialog";
 import { Button } from "@/components/sodium/ui/button";
 import { Status, type StatusValue } from "@/components/sodium/ui/status";
-import { Icon, DataBase, History, Key, Time } from "@/components/sodium/icon";
+import { Icon, DataBase, Edit, History, Key, Time, View } from "@/components/sodium/icon";
 import { cn } from "@/lib/sodium/utils";
 import { formatExactTime, useRelativeTime } from "@/lib/relative-time";
 import AgentAccessDialog, { REOPEN_KEY } from "@/components/agents/agent-access-dialog";
@@ -39,6 +39,8 @@ interface NotesMetadataBarProps {
   };
   /* Saves pending typing and returns this device's text, before connecting. */
   prepareConnect?: () => Promise<string>;
+  /* Switches between the editor and the read-only preview. */
+  preview?: { open: boolean; toggle: () => void };
 }
 
 const UPLOAD_STATUS: Record<UploadStatus, { label: string; tone: StatusValue }> = {
@@ -92,6 +94,7 @@ export default function NotesMetadataBar({
   className = "",
   connected,
   prepareConnect,
+  preview,
 }: NotesMetadataBarProps) {
   const router = useRouter();
   const [syncModalOpen, setSyncModalOpen] = useState(false);
@@ -139,6 +142,18 @@ export default function NotesMetadataBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
+          {preview && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={preview.open}
+              title={preview.open ? "Back to editing (Esc)" : "Preview Markdown (Cmd/Ctrl+Alt+P)"}
+              onClick={preview.toggle}
+            >
+              <Icon icon={preview.open ? Edit : View} />
+              <span className="@max-[36rem]:sr-only">{preview.open ? "Edit" : "Preview"}</span>
+            </Button>
+          )}
           {connected && (
             <>
               <span role="status" aria-label="Sharing status" className="me-2 flex items-center">
