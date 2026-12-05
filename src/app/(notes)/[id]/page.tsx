@@ -2,14 +2,15 @@
 
 import Navbar from "@/app/(notes)/navbar";
 import NoteView from "@/components/notes/note-view";
-import { useParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { isValidSlug } from "@/lib/ids";
 import { useEditorSettings } from "@/contexts/editor-settings-context";
 import { noteColumnStyle } from "@/lib/note-measure";
 
 export default function Note() {
-  const params = useParams<{ id: string }>();
-  const id = params?.id;
+  // The id comes from the address, not the route params: offline, the service worker serves one
+  // cached note page for every note address, and that page's params name the note it was cached as.
+  const id = usePathname()?.slice(1);
   const { settings } = useEditorSettings();
 
   // invalid slug format
