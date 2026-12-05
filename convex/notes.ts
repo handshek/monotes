@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getSignedInUserId } from "./lib/auth";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
@@ -21,7 +21,7 @@ export const syncNote = mutation({
     updatedAt: v.number(),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) {
       throw new Error("Not authenticated");
     }
@@ -74,7 +74,7 @@ export const uploadNote = mutation({
     explicit: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
 
     const existing = await ctx.db
@@ -127,7 +127,7 @@ export const getNote = query({
     noteId: v.string(),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) {
       return null;
     }
@@ -158,7 +158,7 @@ export const getNote = query({
 export const listUserNotes = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) {
       return null;
     }
@@ -201,7 +201,7 @@ export const searchNotes = query({
     searchQuery: v.string(),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) {
       return [];
     }
@@ -231,7 +231,7 @@ export const updateNote = mutation({
     updatedAt: v.number(),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) {
       throw new Error("Not authenticated");
     }
@@ -268,7 +268,7 @@ export const deleteNote = mutation({
     noteId: v.string(),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) {
       throw new Error("Not authenticated");
     }

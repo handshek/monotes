@@ -13,6 +13,7 @@ import type {
   FilterApi,
   FunctionReference,
 } from "convex/server";
+import type * as account from "../account.js";
 import type * as agentApi from "../agentApi.js";
 import type * as agentHttp from "../agentHttp.js";
 import type * as agents from "../agents.js";
@@ -22,6 +23,7 @@ import type * as crons from "../crons.js";
 import type * as deletion from "../deletion.js";
 import type * as http from "../http.js";
 import type * as lib_agentAuth from "../lib/agentAuth.js";
+import type * as lib_auth from "../lib/auth.js";
 import type * as lib_boundedBody from "../lib/boundedBody.js";
 import type * as lib_collabCore from "../lib/collabCore.js";
 import type * as lib_history from "../lib/history.js";
@@ -39,6 +41,7 @@ import type * as user from "../user.js";
  * ```
  */
 declare const fullApi: ApiFromModules<{
+  account: typeof account;
   agentApi: typeof agentApi;
   agentHttp: typeof agentHttp;
   agents: typeof agents;
@@ -48,6 +51,7 @@ declare const fullApi: ApiFromModules<{
   deletion: typeof deletion;
   http: typeof http;
   "lib/agentAuth": typeof lib_agentAuth;
+  "lib/auth": typeof lib_auth;
   "lib/boundedBody": typeof lib_boundedBody;
   "lib/collabCore": typeof lib_collabCore;
   "lib/history": typeof lib_history;

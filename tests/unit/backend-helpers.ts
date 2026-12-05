@@ -14,8 +14,12 @@ export function setup() {
 export type Backend = ReturnType<typeof setup>;
 
 export async function signIn(t: Backend, name = "Owner") {
-  const userId = await t.run((ctx) => ctx.db.insert("users", { name }));
-  return { userId, as: t.withIdentity({ subject: `${userId}|session` }) };
+  const { userId, sessionId } = await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", { name });
+    const sessionId = await ctx.db.insert("authSessions", { userId, expirationTime: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+    return { userId, sessionId };
+  });
+  return { userId, sessionId, as: t.withIdentity({ subject: `${userId}|${sessionId}` }) };
 }
 
 export type Owner = Awaited<ReturnType<typeof signIn>>["as"];
