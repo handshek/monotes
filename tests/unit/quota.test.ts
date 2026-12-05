@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { MAX_NOTE_CHARS } from "../../convex/lib/collabCore";
 import { MAX_ACCOUNT_CHARS, MAX_ACCOUNT_NOTES } from "../../convex/lib/usage";
 import { TestClient, agentFetch, createAgent, enableNote, setup, signIn, type Backend, type Owner } from "./backend-helpers";
 
@@ -108,6 +109,23 @@ describe("account storage", () => {
     });
     const stored = await t.run((ctx) => ctx.db.query("notes").collect());
     expect(stored.map((note) => note.content)).toEqual(["short"]);
+  });
+
+  it("applies the same checks to whole-note writes from tabs older than uploadNote", async () => {
+    const t = setup();
+    const { userId, as: owner } = await signIn(t);
+    const write = (noteId: string, content: string) => owner.mutation(api.notes.syncNote, { noteId, content, updatedAt: 1 });
+    await expect(write("bad id", "text")).rejects.toThrow("Invalid note id");
+    await expect(write(NOTE, "x".repeat(MAX_NOTE_CHARS + 1))).rejects.toThrow("Note too long to sync");
+    await write(NOTE, "old tab text");
+    await setUsage(t, userId, { notes: 1, chars: MAX_ACCOUNT_CHARS });
+    await expect(write("Note000002", "a")).rejects.toThrow("Cloud storage full");
+    await expect(owner.mutation(api.notes.updateNote, { noteId: NOTE, content: "old tab text, longer", updatedAt: 2 })).rejects.toThrow(
+      "Cloud storage full",
+    );
+    await owner.mutation(api.notes.updateNote, { noteId: NOTE, content: "old tab", updatedAt: 3 });
+    const stored = await t.run((ctx) => ctx.db.query("notes").collect());
+    expect(stored.map((note) => note.content)).toEqual(["old tab"]);
   });
 
   it("refuses an agent edit that grows a full account without writing anything, but never refuses typing", async () => {

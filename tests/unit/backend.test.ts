@@ -370,8 +370,9 @@ describe("size limits", () => {
 
   it("refuses a chosen cloud copy over the limit before writing anything", async () => {
     const t = setup();
-    const { as: owner } = await signIn(t);
-    await owner.mutation(api.notes.syncNote, { noteId: NOTE, content: big, updatedAt: 5 });
+    const { userId, as: owner } = await signIn(t);
+    // A cloud copy saved before uploads were limited.
+    await t.run((ctx) => ctx.db.insert("notes", { userId, noteId: NOTE, content: big, updatedAt: 5, revision: 1 }));
     const first = await owner.mutation(api.collab.enable, { noteId: NOTE, localText: "small" });
     expect(first.status).toBe("needs_choice");
     const chosen = await owner.mutation(api.collab.enable, {
@@ -384,8 +385,9 @@ describe("size limits", () => {
 
   it("refuses to restore a saved version over the limit without writing", async () => {
     const t = setup();
-    const { as: owner } = await signIn(t);
-    await owner.mutation(api.notes.syncNote, { noteId: NOTE, content: big, updatedAt: 5 });
+    const { userId, as: owner } = await signIn(t);
+    // A cloud copy saved before uploads were limited.
+    await t.run((ctx) => ctx.db.insert("notes", { userId, noteId: NOTE, content: big, updatedAt: 5, revision: 1 }));
     const enabled = await owner.mutation(api.collab.enable, {
       noteId: NOTE, localText: "small", choice: "local", expectedCloudUpdatedAt: 5,
     });

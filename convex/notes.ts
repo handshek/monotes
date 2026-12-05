@@ -1,5 +1,6 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { mutation, query } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { MAX_NOTE_CHARS, isNoteId } from "./lib/collabCore";
 import { removeGrantsForNote } from "./lib/history";
@@ -9,6 +10,23 @@ import { reserveStorage } from "./lib/usage";
 // updates. A whole-note write, for example from an older open tab, must
 // never replace that history. The client recognises this message.
 export const COLLABORATIVE_NOTE_ERROR = "note_is_collaborative";
+
+/*
+ * Whole-note writes from tabs that predate uploadNote get the same size, id
+ * and storage checks, so calling them directly can't get around the quota.
+ * They report refusals by throwing, as their callers expect.
+ */
+async function reserveLegacyWrite(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  args: { noteId: string; content: string },
+  existing: Doc<"notes"> | null,
+) {
+  if (!isNoteId(args.noteId)) throw new Error("Invalid note id");
+  if (args.content.length > MAX_NOTE_CHARS) throw new Error("Note too long to sync");
+  const change = { notes: existing ? 0 : 1, chars: args.content.length - (existing?.content.length ?? 0) };
+  if (!(await reserveStorage(ctx, userId, change))) throw new Error("Cloud storage full");
+}
 
 /*
  * Sync a local note to the cloud
@@ -37,6 +55,7 @@ export const syncNote = mutation({
     if (existing?.collab) {
       throw new Error(COLLABORATIVE_NOTE_ERROR);
     }
+    await reserveLegacyWrite(ctx, userId, args, existing);
 
     if (existing) {
       return await ctx.db.patch(existing._id, {
@@ -256,6 +275,7 @@ export const updateNote = mutation({
     if (note.collab) {
       throw new Error(COLLABORATIVE_NOTE_ERROR);
     }
+    await reserveLegacyWrite(ctx, userId, args, note);
 
     return await ctx.db.patch(note._id, {
       content: args.content,

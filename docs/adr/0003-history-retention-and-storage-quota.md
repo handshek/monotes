@@ -26,5 +26,5 @@ An account may hold 1,000 Synced and connected notes, with 10 million characters
 ## Consequences
 
 - Real deletion must call `recordStorage` with the removed note and characters when it removes text, or deleting will never free space.
-- Legacy `syncNote` and `updateNote` don't update the usage row. They are being removed. Until then, an old tab can make the count drift.
+- Legacy `syncNote` and `updateNote` apply the same size, id and quota checks until they are removed, so calling them directly can't get around the quota.
 - A device offline for more than 30 days loses the ability to merge. Its typing is kept as Kept text instead.
