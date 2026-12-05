@@ -26,6 +26,10 @@ const AGENTS = [
 
 type AgentChoice = (typeof AGENTS)[number]["id"];
 
+// Zod otherwise probes for eval when it builds a schema, which the page's
+// Content-Security-Policy blocks and reports as a violation.
+z.config({ jitless: true });
+
 /*
  * The setup in progress for a note survives closing the dialog (or a
  * reload) in this tab only: the pairing id and the short-lived code needed
