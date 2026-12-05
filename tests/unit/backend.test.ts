@@ -43,7 +43,7 @@ describe("connecting a note", () => {
   it("asks for a choice when the cloud copy differs and keeps the unchosen text", async () => {
     const t = setup();
     const { as: owner } = await signIn(t);
-    await owner.mutation(api.notes.syncNote, { noteId: NOTE, content: "cloud text", updatedAt: 1 });
+    await owner.mutation(api.notes.uploadNote, { noteId: NOTE, content: "cloud text", updatedAt: 1, baseRevision: null });
     const first = await owner.mutation(api.collab.enable, { noteId: NOTE, localText: "device text" });
     expect(first).toMatchObject({ status: "needs_choice", cloudText: "cloud text" });
     if (first.status !== "needs_choice") throw new Error("expected choice");
@@ -70,20 +70,15 @@ describe("connecting a note", () => {
     expect(saved?.text).toBe("device text");
   });
 
-  it("rejects legacy whole-note writes once connected, including after deletion", async () => {
+  it("refuses whole-note uploads once connected, including an explicit one after deletion", async () => {
     const t = setup();
     const { as: owner } = await signIn(t);
     await enableNote(owner, NOTE, "connected");
-    await expect(
-      owner.mutation(api.notes.syncNote, { noteId: NOTE, content: "old tab upload", updatedAt: Date.now() }),
-    ).rejects.toThrow(/note_is_collaborative/);
-    await expect(
-      owner.mutation(api.notes.updateNote, { noteId: NOTE, content: "old tab upload", updatedAt: Date.now() }),
-    ).rejects.toThrow(/note_is_collaborative/);
+    const upload = (explicit: boolean) =>
+      owner.mutation(api.notes.uploadNote, { noteId: NOTE, content: "whole note", updatedAt: Date.now(), baseRevision: null, explicit });
+    expect(await upload(false)).toEqual({ status: "connected" });
     await owner.mutation(api.collab.deleteCloudNote, { noteId: NOTE });
-    await expect(
-      owner.mutation(api.notes.syncNote, { noteId: NOTE, content: "resurrect", updatedAt: Date.now() }),
-    ).rejects.toThrow(/note_is_collaborative/);
+    expect(await upload(true)).toEqual({ status: "connected" });
     expect(await owner.query(api.collab.head, { noteId: NOTE })).toEqual({ status: "deleted" });
   });
 
@@ -370,8 +365,8 @@ describe("size limits", () => {
 
   it("refuses a chosen cloud copy over the limit before writing anything", async () => {
     const t = setup();
-    const { as: owner } = await signIn(t);
-    await owner.mutation(api.notes.syncNote, { noteId: NOTE, content: big, updatedAt: 5 });
+    const { as: owner, userId } = await signIn(t);
+    await t.run((ctx) => ctx.db.insert("notes", { userId, noteId: NOTE, content: big, updatedAt: 5, revision: 1 }));
     const first = await owner.mutation(api.collab.enable, { noteId: NOTE, localText: "small" });
     expect(first.status).toBe("needs_choice");
     const chosen = await owner.mutation(api.collab.enable, {
@@ -384,8 +379,8 @@ describe("size limits", () => {
 
   it("refuses to restore a saved version over the limit without writing", async () => {
     const t = setup();
-    const { as: owner } = await signIn(t);
-    await owner.mutation(api.notes.syncNote, { noteId: NOTE, content: big, updatedAt: 5 });
+    const { as: owner, userId } = await signIn(t);
+    await t.run((ctx) => ctx.db.insert("notes", { userId, noteId: NOTE, content: big, updatedAt: 5, revision: 1 }));
     const enabled = await owner.mutation(api.collab.enable, {
       noteId: NOTE, localText: "small", choice: "local", expectedCloudUpdatedAt: 5,
     });
