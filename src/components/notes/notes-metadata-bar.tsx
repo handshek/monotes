@@ -4,6 +4,7 @@ import { Authenticated, Unauthenticated } from "convex/react";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import SyncModal from "./sync-modal";
+import StopSyncDialog from "./stop-sync-dialog";
 import {
   Dialog,
   DialogAction,
@@ -95,6 +96,7 @@ export default function NotesMetadataBar({
 }: NotesMetadataBarProps) {
   const router = useRouter();
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [stopSyncOpen, setStopSyncOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [agentAccessOpen, setAgentAccessOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -186,10 +188,19 @@ export default function NotesMetadataBar({
             </>
           )}
           {!connected && cloudStatus !== "local" && (
-            <span role="status" aria-label="Sync status" className="ms-2 flex items-center">
-              <Status size="sm" status={UPLOAD_STATUS[uploadStatus].tone}>
-                {UPLOAD_STATUS[uploadStatus].label}
-              </Status>
+            <span role="status" aria-label="Sync status" className="flex items-center">
+              {/* Mirrors Local only, which opens Sync to cloud: the status opens Stop syncing. */}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setStopSyncOpen(true)}
+                aria-haspopup="dialog"
+                title="Stop syncing"
+              >
+                <Status size="sm" status={UPLOAD_STATUS[uploadStatus].tone}>
+                  {UPLOAD_STATUS[uploadStatus].label}
+                </Status>
+              </Button>
             </span>
           )}
         </div>
@@ -211,6 +222,9 @@ export default function NotesMetadataBar({
           epoch={connected.epoch}
           flushForRestore={connected.flushForRestore}
         />
+      )}
+      {noteId && !connected && (
+        <StopSyncDialog open={stopSyncOpen} onOpenChange={setStopSyncOpen} noteId={noteId} />
       )}
       {noteId && (
         <SyncModal
