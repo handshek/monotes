@@ -59,6 +59,7 @@ import { api } from "../../../convex/_generated/api";
 import { useNoteSync } from "@/contexts/note-sync-context";
 import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
+import { LegalLinks } from "@/components/legal/legal-links";
 import { forgetLocalNote } from "@/lib/collab/store";
 
 export default function NotesSidebar() {
@@ -347,6 +348,7 @@ export default function NotesSidebar() {
               </div>
             )}
           </Authenticated>
+          <LegalLinks className="mt-1" />
         </SidebarFooter>
       </Sidebar>
       <Dialog
