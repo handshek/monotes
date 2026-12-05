@@ -64,7 +64,7 @@ In this beta, a shared note's edit history and saved versions are never pruned, 
 
 The pairing endpoint (`POST /api/agent/v1/pair`) is public by design: the code is the credential. Codes have 160 random bits, last 10 minutes and work once. Request bodies are capped, and issuing codes is limited per account. None of that limits a flood of requests from one address. In production, rate-limit `/api/agent/v1/*`, and especially the pairing endpoint, at the hosting edge, keyed on a client identity the platform sets and clients can't forge. The app doesn't trust forwarded-address headers itself.
 
-The agent API lives at `/api/agent/v1` on the Monotes site. Its route forwards to the Convex deployment's HTTP actions. It derives the backend from `NEXT_PUBLIC_CONVEX_URL` (`*.convex.cloud` becomes `*.convex.site`). Set `MONOTES_AGENT_API_ORIGIN` for other deployments. Push the Convex functions in `convex/` before using agent access.
+The agent API lives at `/api/agent/v1` on the Monotes site. Its route forwards to the Convex deployment's HTTP actions. It derives the backend from `NEXT_PUBLIC_CONVEX_URL` (`*.convex.cloud` becomes `*.convex.site`). Set `MONOTES_AGENT_API_ORIGIN` for other deployments. Set `MONOTES_SITE_URL` to the public address (for example `https://monotes.example`) so social cards, `robots.txt` and the sitemap use absolute links to it; on Vercel the production domain is used when it is unset. Push the Convex functions in `convex/` before using agent access.
 
 ## Run locally
 
