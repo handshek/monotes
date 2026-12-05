@@ -59,6 +59,7 @@ import { api } from "../../../convex/_generated/api";
 import { useNoteSync } from "@/contexts/note-sync-context";
 import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
+import FeedbackLink from "./feedback-link";
 import { forgetLocalNote } from "@/lib/collab/store";
 
 export default function NotesSidebar() {
@@ -347,6 +348,10 @@ export default function NotesSidebar() {
               </div>
             )}
           </Authenticated>
+          {/* The negative margin cancels the ghost button's padding, so its label lines up with the text above. */}
+          <div className="-mx-2.5 mt-2">
+            <FeedbackLink />
+          </div>
         </SidebarFooter>
       </Sidebar>
       <Dialog
