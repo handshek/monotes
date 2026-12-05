@@ -136,6 +136,8 @@ test("search shortcut respects another open modal", async ({ page, isMobile }) =
   await page.keyboard.press("ControlOrMeta+k");
   const searchDialog = page.getByRole("dialog", { name: "Search notes", exact: true });
   await expect(searchDialog).toBeVisible();
+  // A new note opens in Vim's Insert mode, where the editor keeps Escape for itself until search takes focus.
+  await expect(searchDialog.getByRole("combobox", { name: "Search notes", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(searchDialog).toBeHidden();
   await openSidebar(page, isMobile);
