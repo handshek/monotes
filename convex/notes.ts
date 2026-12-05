@@ -2,7 +2,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import { removeGrantsForNote } from "./lib/history";
+import { markDeleted, UNDELETED } from "./deletion";
 import { insertNote, patchNote, writeListing } from "./lib/noteListing";
 
 // Connected notes accept changes only through versioned collaboration
@@ -43,7 +43,7 @@ export const syncNote = mutation({
         content: args.content,
         updatedAt: args.updatedAt,
         revision: (existing.revision ?? 0) + 1,
-        deletedAt: undefined, // Clear soft delete if exists
+        ...UNDELETED,
       });
     }
 
@@ -113,7 +113,7 @@ export const uploadNote = mutation({
       content: args.content,
       updatedAt: args.updatedAt,
       revision: revision + 1,
-      deletedAt: undefined,
+      ...UNDELETED,
     });
     return { status: "ok" as const, revision: revision + 1 };
   },
@@ -260,7 +260,8 @@ export const updateNote = mutation({
 });
 
 /*
- * Soft delete a note (sets deletedAt timestamp)
+ * Delete a note, for tabs loaded before deleteCloudNote. Its content is
+ * erased after the grace window, as with deleteCloudNote.
  */
 export const deleteNote = mutation({
   args: {
@@ -283,9 +284,6 @@ export const deleteNote = mutation({
       throw new Error("Note not found");
     }
 
-    await removeGrantsForNote(ctx, note._id);
-    return await patchNote(ctx, note, {
-      deletedAt: note.deletedAt ?? Date.now(),
-    });
+    await markDeleted(ctx, note);
   },
 });

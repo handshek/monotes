@@ -33,6 +33,10 @@ const schema = defineSchema({
     content: v.string(),
     updatedAt: v.number(),
     deletedAt: v.optional(v.number()),
+    // A deleted note's content and history are erased once this time passes
+    // (convex/deletion.ts), leaving a tombstone with purgedAt set instead.
+    purgeAt: v.optional(v.number()),
+    purgedAt: v.optional(v.number()),
     // Bumped by every whole-note write, so a device that hasn't seen the
     // latest text can't overwrite it. Absent means 0.
     revision: v.optional(v.number()),
@@ -47,7 +51,8 @@ const schema = defineSchema({
     ),
   })
     .index("by_user", ["userId"])
-    .index("by_user_and_noteId", ["userId", "noteId"]),
+    .index("by_user_and_noteId", ["userId", "noteId"])
+    .index("by_purge_at", ["purgeAt"]),
   // What a list of notes shows, kept apart from the note so listing an
   // account's notes never reads their text. Written with every change to a
   // note (convex/lib/noteListing.ts); a deleted note has none.
