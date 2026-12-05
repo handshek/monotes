@@ -442,7 +442,7 @@ test("connect an agent with one message: code accepted, read verified, then it e
     const saved = await bash(connect, configDir);
     expect(saved).toContain("Saved Monotes access as");
     const [file] = await readdir(configDir);
-    expect(file).toMatch(/^127\.0\.0\.1-3108-[a-z0-9]+\.env$/);
+    expect(file).toMatch(new RegExp(`^127\\.0\\.0\\.1-${new URL(baseURL ?? "").port}-[a-z0-9]+\\.env$`));
     expect((await stat(path.join(configDir, file))).mode & 0o777).toBe(0o600);
     const accessFile = await readFile(path.join(configDir, file), "utf8");
     expect(saved).not.toContain(/MONOTES_AGENT_KEY=(\S+)/.exec(accessFile)?.[1] ?? "never");
