@@ -101,9 +101,9 @@ describe("deleting a connected note", () => {
 
     const late = new TestClient(owner, NOTE, epoch, "c_tab_two_0002", "");
     expect(await late.push([late.change({ from: 0, insert: "back" })])).toMatchObject({ code: "deleted" });
-    await expect(owner.mutation(api.notes.syncNote, { noteId: NOTE, content: "old tab", updatedAt: 1 })).rejects.toThrow(
-      "note_is_collaborative",
-    );
+    expect(
+      await owner.mutation(api.notes.uploadNote, { noteId: NOTE, content: "old tab", updatedAt: 1, baseRevision: null, explicit: true }),
+    ).toEqual({ status: "connected" });
     expect(await owner.mutation(api.collab.enable, { noteId: NOTE, localText: "again" })).toEqual({ status: "deleted" });
     expect((await call(`notes/${NOTE}`)).status).toBe(404);
     expect((await noteRow(t, userId))!.content).toBe("");

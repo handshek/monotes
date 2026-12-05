@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { capture, createNote, editor, openSidebar, readStoredNote, toastTitle, waitForStoredContent } from "./notes-helpers";
+import { capture, createNote, editor, openSidebar, readStoredNote, toastTitle, waitForStoredContent, saveShortcut } from "./notes-helpers";
 
 const failedSaveMessage = "Changes aren’t saved to this device. Keep this tab open and try saving again.";
 
@@ -44,7 +44,7 @@ test("an empty newly created note survives reload", async ({ page }, testInfo) =
   await expect(savedNote).toHaveAttribute("href", `/${id}`);
 });
 
-test("failed local saves show failure and recover the draft after reload", async ({ page }, testInfo) => {
+test("failed local saves show failure and recover the draft after reload", async ({ page, isMobile }, testInfo) => {
   const id = await createNote(page);
   await editor(page).fill("The committed starting point.");
   await waitForStoredContent(page, id, "The committed starting point.");
@@ -52,7 +52,7 @@ test("failed local saves show failure and recover the draft after reload", async
   await editor(page).fill("The unsaved thought must survive a failed write.");
   await expectAbortedWrite(page);
   await waitForStoredContent(page, id, "The committed starting point.");
-  await editor(page).press("ControlOrMeta+s");
+  await editor(page).press(saveShortcut(isMobile));
   await capture(page, testInfo, "forced-local-save-failure");
   const saveFailure = page.getByRole("alert").filter({ hasText: failedSaveMessage });
   await expect(saveFailure).toBeVisible();
