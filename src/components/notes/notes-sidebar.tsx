@@ -48,18 +48,38 @@ import {
 import { toast } from "@/components/sodium/ui/toast";
 import { createNewNote, getNote } from "@/lib/local-notes";
 import { setCurrentOwner } from "@/lib/current-owner";
-import { getDB, LOCAL_OWNER } from "@/lib/local-db";
-import { useNoteList } from "@/hooks/useNoteList";
+import { LOCAL_OWNER } from "@/lib/local-db";
+import { useNoteList, type NoteListEntry } from "@/hooks/useNoteList";
 import { generateSlug } from "@/lib/ids";
-import { summarizeNote, UNTITLED_NOTE } from "@/lib/note-summary";
+import { noteTitle, summarizeNote, UNTITLED_NOTE } from "@/lib/note-summary";
 import { Authenticated, Unauthenticated, useMutation, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useRouter, usePathname } from "next/navigation";
 import { api } from "../../../convex/_generated/api";
 import { useNoteSync } from "@/contexts/note-sync-context";
+import { useUploadQueue } from "@/contexts/upload-queue-context";
 import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
 import { forgetLocalNote } from "@/lib/collab/store";
+
+/* Where a note lives, which decides what deleting it does: Local only, in the account, or connected for agents. */
+type NotePlace = "device" | "account" | "connected";
+
+interface DeleteTarget {
+  id: string;
+  title: string;
+  place: NotePlace;
+  /* Whether this device holds a copy, or only the account does. */
+  here: boolean;
+}
+
+const DELETE_EFFECT: Record<NotePlace, string> = {
+  device: "It’s removed from this device, with any text Monotes kept for it. This can’t be undone.",
+  account:
+    "It’s removed from your account and this device now. Monotes erases the cloud copy 30 days later. A device that already has a copy keeps it, as Local only.",
+  connected:
+    "It’s removed from your account and this device now, and agents lose access to it. Monotes erases the cloud copy and its history 30 days later.",
+};
 
 export default function NotesSidebar() {
   const { toggleSidebar, setOpenMobile } = useSidebar();
@@ -71,8 +91,10 @@ export default function NotesSidebar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const searchReturnFocus = useRef<HTMLElement | null>(null);
-  const [noteToDelete, setNoteToDelete] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const deleteCloudNote = useMutation(api.collab.deleteCloudNote);
+  const queue = useUploadQueue();
 
   const { notes = [] } = useNoteList();
 
@@ -160,42 +182,37 @@ export default function NotesSidebar() {
     void openNote(targetNoteId);
   };
 
-  const handleDeleteNote = async (id: string) => {
-    const note = await getNote(id);
-    if (!note || note.collab) {
-      // The server confirms first. A note only in the account has nothing
-      // here to remove, and agent access to a connected note ends only once
-      // the server confirms, so it never leaves this device before that.
-      if (!navigator.onLine) {
-        toast.fail(
-          note
-            ? "Connect to the internet to delete a note shared with agents."
-            : "Connect to the internet to delete this note from your account.",
-        );
-        return;
-      }
-      try {
-        const result = await deleteCloudNote({ noteId: id });
-        if (result.status === "signed_out") {
-          toast.fail(note ? "Sign in to delete a note shared with agents." : "Sign in to delete this note from your account.");
-          return;
-        }
-      } catch {
-        toast.fail("Couldn’t delete this note. Try again.");
-        return;
-      }
-      if (note) await forgetLocalNote(id);
+  const askToDelete = async (entry: NoteListEntry) => {
+    const note = await getNote(entry.id);
+    const place: NotePlace = note?.collab ? "connected" : note?.cloudStatus === "local" ? "device" : "account";
+    setDeleteTarget({ id: entry.id, title: noteTitle(note?.content ?? entry.content), place, here: !!note });
+    setDeleteOpen(true);
+  };
+
+  // A refusal is thrown, so the dialog stays open and says why nothing was deleted.
+  const handleDeleteNote = async ({ id, title, place, here }: DeleteTarget) => {
+    if (place === "device") {
+      await forgetLocalNote(id);
     } else {
-      if (note.cloudStatus !== "local") {
-        // This deletion mustn't read as one from another device while it runs.
-        await getDB().notes.update(id, { cloudStatus: "local" });
-        try {
-          await deleteCloudNote({ noteId: id });
-        } catch {
-          toast.warn("Deleted on this device. The cloud copy couldn’t be removed yet.");
-        }
+      // The server confirms first: agent access ends, and the account forgets
+      // the note, only once it does, so nothing leaves this device before then.
+      if (!navigator.onLine) {
+        throw new Error(`You’re offline, so “${title}” wasn’t deleted. Connect to the internet to delete it from your account.`);
       }
-      await getDB().notes.delete(id);
+      const result = await queue
+        .deleteFromCloud(id, async () => {
+          const result = await deleteCloudNote({ noteId: id });
+          if (result.status !== "signed_out" && here) await forgetLocalNote(id);
+          return result;
+        })
+        .catch(() => {
+          throw new Error(`Monotes couldn’t reach your account, so “${title}” wasn’t deleted. Try again.`);
+        });
+      if (result.status === "signed_out") {
+        throw new Error(
+          `Your session has ended, so “${title}” wasn’t deleted. Sign in again to delete it from your account. Until then it stays on this device.`,
+        );
+      }
     }
     if (currentNoteId === id) {
       router.push("/");
@@ -277,7 +294,7 @@ export default function NotesSidebar() {
                         <DropdownMenuContent side="bottom" align="start">
                           <DropdownMenuItem
                             variant="destructive"
-                            onClick={() => setNoteToDelete(n.id)}
+                            onClick={() => void askToDelete(n)}
                           >
                             <Icon icon={TrashCan} />
                             Delete
@@ -348,30 +365,23 @@ export default function NotesSidebar() {
           </Authenticated>
         </SidebarFooter>
       </Sidebar>
-      <Dialog
-        role="alertdialog"
-        open={noteToDelete !== null}
-        onOpenChange={(open) => !open && setNoteToDelete(null)}
-      >
+      <Dialog role="alertdialog" open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent size="sm">
           <DialogHeader>
-            <DialogTitle>Delete this note?</DialogTitle>
+            <DialogTitle className="break-words">Delete “{deleteTarget?.title}”?</DialogTitle>
           </DialogHeader>
           <DialogBody>
-            <DialogDescription>
-              This action cannot be undone. This will permanently delete
-              your note locally and from our servers.
-            </DialogDescription>
+            <DialogDescription>{deleteTarget && DELETE_EFFECT[deleteTarget.place]}</DialogDescription>
           </DialogBody>
           <DialogFooter>
             <DialogClose>Cancel</DialogClose>
             <DialogAction
               variant="destructive"
               onAction={() => {
-                if (noteToDelete) return handleDeleteNote(noteToDelete);
+                if (deleteTarget) return handleDeleteNote(deleteTarget);
               }}
             >
-              Yes, delete note
+              Delete note
             </DialogAction>
           </DialogFooter>
         </DialogContent>

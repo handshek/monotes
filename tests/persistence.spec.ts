@@ -114,7 +114,7 @@ test("an older session draft cannot resurrect a note deleted in another tab", as
   await openSidebar(otherTab, isMobile);
   await otherTab.getByRole("button", { name: "Options", exact: true }).click();
   await otherTab.getByRole("menuitem", { name: "Delete", exact: true }).click();
-  await otherTab.getByRole("button", { name: "Yes, delete note", exact: true }).click();
+  await otherTab.getByRole("button", { name: "Delete note", exact: true }).click();
   await expect.poll(() => readStoredNote(otherTab, id)).toBeNull();
 
   await page.goto(`/${id}`);

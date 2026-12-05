@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { capture, createNote, editor, waitForStoredContent } from "../notes-helpers";
+import { capture, createNote, editor, readStoredNote, waitForStoredContent } from "../notes-helpers";
 
 /*
  * Real-browser collaboration: the production app, editor and session code
@@ -416,7 +416,7 @@ test("a device deletes a Synced note it has never opened", async ({ page, browse
     await row.hover();
     await row.getByRole("button", { name: "Options" }).click();
     await other.getByRole("menuitem", { name: "Delete" }).click();
-    await other.getByRole("alertdialog").getByRole("button", { name: "Yes, delete note" }).click();
+    await other.getByRole("alertdialog").getByRole("button", { name: "Delete note" }).click();
     await expect(row).toHaveCount(0);
     await expect(other.getByRole("region", { name: "Your Notes", exact: true }).getByText("No notes yet.")).toBeVisible();
 
@@ -426,6 +426,64 @@ test("a device deletes a Synced note it has never opened", async ({ page, browse
   } finally {
     await otherContext.close();
   }
+});
+
+/* The tab's session lapses, as when another tab signs out or a refresh fails: it keeps its owner but loses its token. */
+async function lapseSession(page: Page) {
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage).filter((name) => name.startsWith("__convexAuth"))) {
+      localStorage.removeItem(key);
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: null, storageArea: localStorage }));
+    }
+  });
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+}
+
+test("a lapsed session doesn't delete a Synced note on this device alone", async ({ page }, testInfo) => {
+  await signIn(page, "lapsed");
+  const id = await createNote(page);
+  await editor(page).fill("Quarterly plan\nstill in the account");
+  await waitForStoredContent(page, id, "Quarterly plan\nstill in the account");
+  await page.getByRole("button", { name: "Local only" }).click();
+  await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
+  await expect(syncStatus(page)).toHaveText("Synced");
+
+  const row = page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: "Quarterly plan" });
+  await row.hover();
+  await row.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const confirmation = page.getByRole("alertdialog", { name: "Delete “Quarterly plan”?" });
+  await expect(confirmation).toContainText("Monotes erases the cloud copy 30 days later.");
+  await lapseSession(page);
+  await confirmation.getByRole("button", { name: "Delete note" }).click();
+
+  await expect(confirmation.getByRole("alert")).toHaveText(
+    "Your session has ended, so “Quarterly plan” wasn’t deleted. Sign in again to delete it from your account. Until then it stays on this device.",
+  );
+  await capture(page, testInfo, "delete-lapsed-session");
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(row).toHaveCount(1);
+  await expect.poll(async () => (await readStoredNote(page, id))?.cloudStatus).toBe("synced");
+});
+
+test("deleting a connected note names it and says agents lose access", async ({ page }, testInfo) => {
+  await signIn(page, "connected-delete");
+  const id = await createNote(page);
+  await editor(page).fill("Agent plan\nsteps");
+  await waitForStoredContent(page, id, "Agent plan\nsteps");
+  await shareWithAgent(page);
+
+  const row = page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: "Agent plan" });
+  await row.hover();
+  await row.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const confirmation = page.getByRole("alertdialog", { name: "Delete “Agent plan”?" });
+  await expect(confirmation).toContainText("agents lose access to it");
+  await capture(page, testInfo, "delete-connected-dialog");
+  await confirmation.getByRole("button", { name: "Delete note" }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(row).toHaveCount(0);
+  await expect.poll(() => readStoredNote(page, id)).toBeNull();
 });
 
 test("each owner has a separate space on a device", async ({ page }) => {

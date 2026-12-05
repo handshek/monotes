@@ -36,3 +36,6 @@ _Avoid_: Collab note, shared note
 **Kept text**:
 Text Monotes set aside on this device instead of merging or discarding it, for the person to review.
 _Avoid_: Recovery, recovery copy
+
+**Tombstone**:
+What a deleted note leaves in the cloud once its content is erased: its id and owner, with no text, so it can't come back by accident.

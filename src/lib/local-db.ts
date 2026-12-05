@@ -151,6 +151,13 @@ class MonotesLocalDB extends Dexie {
           });
       });
 
+    // Version 7: deleting a note used to leave its Kept text behind, where no
+    // note could show it. Deleting now takes it too; this clears what was left.
+    this.version(7).upgrade(async (tx) => {
+      const notes = new Set(await tx.table("notes").toCollection().primaryKeys());
+      await tx.table("recoveries").filter((record: RecoveryRecord) => !notes.has(record.noteId)).delete();
+    });
+
     // A tab still running a release from before owners can reopen this
     // database and add notes without an owner, which no space lists.
     this.on("ready", (db) => adoptOwnerlessNotes(db as MonotesLocalDB), true);

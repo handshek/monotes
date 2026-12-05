@@ -30,6 +30,8 @@ Cloud sync is optional for each note. Sign in with Google, select **Local Only**
 
 A Synced note follows your account across devices. Once you sign in, a device lists every Synced and connected note in your account, including ones it has never opened, and copies a note's text over when you first open it. Each device uploads your edits in the background, including after you leave the note, reload or reconnect, and brings in newer text when you open the note or while it stays open. If two devices change the same note, your typing stays in the editor and the other text is saved under **Kept text** on that device. Notes don't merge unless they're connected for agents. A note deleted on another device becomes Local only here, and **Sync to Cloud** can bring it back.
 
+Deleting a Local only note removes it and any **Kept text** for it from the device at once. Deleting a Synced or connected note needs a connection and a current session, and removes it from your account and this device as soon as the server confirms. Its cloud copy, edit history and saved versions are erased 30 days later; only a record that the note was deleted, with no text, stays. A device that already holds a copy keeps it as Local only. See [ADR 0003](docs/adr/0003-erase-deleted-notes-after-a-grace-window.md).
+
 Each signed-in account and the signed-out Local user have separate notes on a device. Signing out hides your notes without deleting them. The note's status bar shows **Synced** only when the cloud holds its text, and otherwise **Syncing**, **Waiting to upload** or **Sign in to sync**. Sync across two signed-in devices is covered by the collaboration browser tests against a local backend, not against a deployed one.
 
 ## Work on a note with your coding agent
@@ -56,11 +58,11 @@ Agents edit with exact replacements or appends based on the version they read. I
 
 The agent's changes appear in the editor briefly highlighted under its name. **Changes** lists agent edits and saved versions. You can compare any version with the current note and restore it as a new version; Monotes saves the current text first. Text that couldn't be merged automatically, such as typing from an older window, appears under **Kept text** on that device.
 
-Remove an agent's access per note in **Agent access**, or remove an agent entirely on the **Agent access** page at `/agent-access`. Deleting a shared note requires a connection, ends agent access, and blocks late writes from bringing it back.
+Remove an agent's access per note in **Agent access**, or remove an agent entirely on the **Agent access** page at `/agent-access`. Deleting a shared note requires a connection, ends agent access at once, and blocks late writes from bringing it back.
 
 Shared notes are stored on Monotes's Convex backend and aren't end-to-end encrypted. A shared note can hold up to 200,000 characters in any script, and each key is limited to 120 requests a minute. An account can have 20 connected agents, 5 setup codes waiting at once and 30 setup codes an hour. Agents list shared notes ten at a time, following a cursor for more. If a note goes over that length, for example after a large paste, its changes wait on the device and the editor says so. Sending resumes by itself once an undo or deletion brings the note back under the limit. A single change too large to ever send, or a run of changes that only fits again past what one request can carry, stops sending. The editor explains which, keeps a copy under **Kept text**, and offers to start again from the shared note. If the server keeps refusing a tab's changes, sending stops and the editor offers **Try again**, also keeping a copy.
 
-In this beta, a shared note's edit history and saved versions are never pruned, so storage grows with use. Receipts for agent edit requests are removed after a day. A retry after that is refused as a conflict rather than applied twice.
+In this beta, a shared note's edit history and saved versions are kept while the note exists, so storage grows with use. They are erased 30 days after the note is deleted. Receipts for agent edit requests are removed after a day. A retry after that is refused as a conflict rather than applied twice.
 
 The pairing endpoint (`POST /api/agent/v1/pair`) is public by design: the code is the credential. Codes have 160 random bits, last 10 minutes and work once. Request bodies are capped, and issuing codes is limited per account. None of that limits a flood of requests from one address. In production, rate-limit `/api/agent/v1/*`, and especially the pairing endpoint, at the hosting edge, keyed on a client identity the platform sets and clients can't forge. The app doesn't trust forwarded-address headers itself.
 
@@ -86,6 +88,12 @@ A deployment that stored notes before note listings existed lists them on other 
 
 ```sh
 bunx convex run notes:backfillListings
+```
+
+Notes deleted before erasure existed are erased only after one more backfill, which gives each its erasure date 30 days after its deletion. Run it once the same way.
+
+```sh
+bunx convex run deletion:backfillPurgeDates
 ```
 
 For Google sign-in, configure the development deployment with the [Convex Auth setup guide](https://github.com/get-convex/convex-auth/blob/main/docs/pages/setup/manual.mdx) and [Google OAuth guide](https://github.com/get-convex/convex-auth/blob/main/docs/pages/config/oauth/google.mdx). The app's providers and auth routes are already implemented. Set `SITE_URL`, `JWT_PRIVATE_KEY`, `JWKS`, `AUTH_GOOGLE_ID`, and `AUTH_GOOGLE_SECRET` in the Convex deployment, not in public client variables. For the default local server, `SITE_URL` is `http://localhost:3000`.
