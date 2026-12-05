@@ -1,7 +1,7 @@
 "use client";
 
 import { Authenticated, Unauthenticated } from "convex/react";
-import { useRouter } from "next/navigation";
+import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import React, { useEffect, useState } from "react";
 import SyncModal from "./sync-modal";
 import {
@@ -93,7 +93,7 @@ export default function NotesMetadataBar({
   connected,
   prepareConnect,
 }: NotesMetadataBarProps) {
-  const router = useRouter();
+  const goToSignIn = useGoToSignIn();
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [agentAccessOpen, setAgentAccessOpen] = useState(false);
@@ -233,7 +233,7 @@ export default function NotesMetadataBar({
           </DialogBody>
           <DialogFooter>
             <DialogClose>Stay local</DialogClose>
-            <DialogAction onAction={() => router.push("/signin")}>Sign in</DialogAction>
+            <DialogAction onAction={goToSignIn}>Sign in</DialogAction>
           </DialogFooter>
         </DialogContent>
       </Dialog>

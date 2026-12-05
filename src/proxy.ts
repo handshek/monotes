@@ -1,8 +1,20 @@
 import {
   convexAuthNextjsMiddleware as convexAuthNextjsProxy,
   createRouteMatcher,
-  nextjsMiddlewareRedirect,
 } from "@convex-dev/auth/nextjs/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { safeReturnPath, signInHref } from "@/lib/signin-redirect";
+
+// Replaces the whole path and query: Convex Auth's nextjsMiddlewareRedirect
+// keeps the request's query, which would carry ?redirectTo= along. `path` is
+// always a path on this site: a literal, or a value safeReturnPath kept.
+function redirect(request: NextRequest, path: string) {
+  const url = request.nextUrl.clone();
+  const target = new URL(path, url);
+  url.pathname = target.pathname;
+  url.search = target.search;
+  return NextResponse.redirect(url);
+}
 
 const isSignInPage = createRouteMatcher(["/signin"]);
 // Only protect settings/admin routes - allow anonymous access to notes
@@ -10,13 +22,13 @@ const isProtectedRoute = createRouteMatcher(["/admin"]);
 
 export default convexAuthNextjsProxy(
   async (request, { convexAuth }) => {
-    // Redirect authenticated users away from sign-in page
+    // Send signed-in people on to where sign-in would have taken them.
     if (isSignInPage(request) && (await convexAuth.isAuthenticated())) {
-      return nextjsMiddlewareRedirect(request, "/");
+      return redirect(request, safeReturnPath(request.nextUrl.searchParams.get("redirectTo")) ?? "/");
     }
     // Only protect settings/admin routes - allow anonymous users to access notes
     if (isProtectedRoute(request) && !(await convexAuth.isAuthenticated())) {
-      return nextjsMiddlewareRedirect(request, "/signin");
+      return redirect(request, signInHref(request.nextUrl.pathname + request.nextUrl.search));
     }
   },
   {

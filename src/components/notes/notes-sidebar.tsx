@@ -60,11 +60,13 @@ import { useNoteSync } from "@/contexts/note-sync-context";
 import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
 import { forgetLocalNote } from "@/lib/collab/store";
+import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 
 export default function NotesSidebar() {
   const { toggleSidebar, setOpenMobile } = useSidebar();
   const router = useRouter();
   const pathname = usePathname();
+  const goToSignIn = useGoToSignIn();
   const { signOut } = useAuthActions();
   const currentUser = useQuery(api.user.currentUser);
   const { syncNow } = useNoteSync();
@@ -298,7 +300,7 @@ export default function NotesSidebar() {
               <Button
                 variant="secondary"
                 className="w-full"
-                onClick={() => router.push("/signin")}
+                onClick={goToSignIn}
               >
                 Sign in
               </Button>

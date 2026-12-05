@@ -9,7 +9,7 @@ import { vim } from "@replit/codemirror-vim";
 import { toast } from "@/components/sodium/ui/toast";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
 import { Unauthenticated } from "convex/react";
-import { useRouter } from "next/navigation";
+import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import { useLocalNote } from "@/hooks/useLocalNote";
 import { useVimCommands } from "@/hooks/useVimCommands";
 import { getNote } from "@/lib/local-notes";
@@ -34,7 +34,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
   const { note, setMarkdown, saveNow, saveError, replacedRevision, loadError } = useLocalNote(id);
   const queue = useUploadQueue();
   const uploadStatus = useUploadStatus(id);
-  const router = useRouter();
+  const goToSignIn = useGoToSignIn();
   const { settings } = useEditorSettings();
   const { triggerDistraction } = useDistractionFree();
 
@@ -110,7 +110,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
           </EmptyHeader>
           <Unauthenticated>
             <EmptyContent>
-              <Button variant="secondary" onClick={() => router.push("/signin")}>Sign in</Button>
+              <Button variant="secondary" onClick={goToSignIn}>Sign in</Button>
             </EmptyContent>
           </Unauthenticated>
         </Empty>

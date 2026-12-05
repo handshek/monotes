@@ -601,3 +601,31 @@ test("the agent setup fits a phone screen", async ({ page }, testInfo) => {
   await capture(page, testInfo, "pairing-phone-waiting");
 });
 
+test("signing in from a note's Agent access returns to that note", async ({ page }) => {
+  const id = await createNote(page);
+  await page.getByRole("button", { name: "Agent access", exact: true }).click();
+  await page.getByRole("dialog", { name: "Agent access" }).getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(`/signin?redirectTo=%2F${id}`);
+  await page.getByLabel("Test email").fill(`return-${Date.now()}@example.test`);
+  await page.getByRole("button", { name: "Test sign in" }).click();
+  await expect(page).toHaveURL(`/${id}`);
+  // The note was written before signing in, so the account offers to take it.
+  await page.getByRole("dialog", { name: "Bring in notes from this device?" }).getByRole("button", { name: "Bring in" }).click();
+  await expect(editor(page)).toBeVisible();
+  await page.getByRole("button", { name: "Agent access", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Agent access" }).getByRole("button", { name: "Allow agents on this note" })).toBeVisible();
+
+  // Once signed in, the sign-in page forwards to a safe path and nowhere else.
+  // Next.js names 127.0.0.1 "localhost" in its redirects, so compare paths.
+  const landsOn = async (redirectTo: string) => {
+    const response = await page.request.get(`/signin?redirectTo=${encodeURIComponent(redirectTo)}`, { maxRedirects: 0 });
+    expect(response.status()).toBe(307);
+    const location = new URL(response.headers().location);
+    expect(location.hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    return location.pathname + location.search;
+  };
+  expect(await landsOn(`/${id}`)).toBe(`/${id}`);
+  for (const unsafe of ["https://evil.example/", "//evil.example/", "/\\evil.example", "/.//evil.example"]) {
+    expect(await landsOn(unsafe)).toBe("/");
+  }
+});

@@ -32,15 +32,16 @@ function GoogleMark() {
 
 export function SigninForm({
   className,
+  redirectTo,
   ...props
-}: React.ComponentProps<"div">) {
+}: React.ComponentProps<"div"> & { redirectTo?: string }) {
   const { signIn } = useAuthActions();
   const [isLoading, setIsLoading] = useState(false);
 
   const handleSignIn = async () => {
     setIsLoading(true);
     try {
-      await signIn("google");
+      await signIn("google", redirectTo ? { redirectTo } : undefined);
     } catch (error) {
       console.error(error);
       toast.fail("Failed to sign in with Google. Please try again.");

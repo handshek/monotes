@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Icon, User } from "@/components/sodium/icon";
@@ -38,7 +38,7 @@ function ProfileHeading() {
 export default function GeneralSettings() {
   const currentUser = useQuery(api.user.currentUser);
   const updateUserName = useMutation(api.user.updateUserName);
-  const router = useRouter();
+  const goToSignIn = useGoToSignIn();
   const [name, setName] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
@@ -116,7 +116,7 @@ export default function GeneralSettings() {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button onClick={() => router.push("/signin")}>
+            <Button onClick={goToSignIn}>
               Go to sign in
             </Button>
           </EmptyContent>
