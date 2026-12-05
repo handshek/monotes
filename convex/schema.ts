@@ -74,7 +74,9 @@ const schema = defineSchema({
   })
     .index("by_note_kind_version", ["note", "kind", "version"])
     .index("by_note", ["note"])
-    // Lets the retention sweep find notes whose checkpoints just aged out.
+    // Retention: the newest base checkpoint before a cutoff, and the notes
+    // whose checkpoints just aged out.
+    .index("by_note_kind_created", ["note", "kind", "createdAt"])
     .index("by_created", ["createdAt"]),
   // Checkpoint text lives apart from its metadata so listing checkpoints
   // never reads every stored copy of the note.

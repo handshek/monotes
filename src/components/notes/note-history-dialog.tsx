@@ -100,7 +100,11 @@ function ActivityComparison({ noteId, item }: { noteId: string; item: Activity }
   if (before === undefined) return unavailable;
   return (
     <div className="mt-2 flex flex-col items-start gap-2">
-      <p className="type-body-sm text-text-2">Before compared with right after this change:</p>
+      <p className="type-body-sm text-text-2">
+        {exactBefore
+          ? "Before compared with right after this change:"
+          : "Before this run of agent edits compared with right after this change:"}
+      </p>
       <LineDiffView before={before} after={after.text} label="Changes made" />
       <Button size="sm" variant="secondary" onClick={() => copy(before)}>Copy earlier text</Button>
     </div>

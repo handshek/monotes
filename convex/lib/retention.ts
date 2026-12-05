@@ -2,11 +2,12 @@
  * How much history a connected note keeps.
  *
  * - An agent edit is preceded by a full "before agent edit" checkpoint, but a
- *   run of edits by the same agent shares one: a new checkpoint is saved only
+ *   run of agent edits on a note shares one: a new checkpoint is saved only
  *   when the last one is older than AGENT_CHECKPOINT_WINDOW_MS, or the note
  *   has since moved on by more than AGENT_CHECKPOINT_MAX_VERSIONS updates or
- *   changed length by more than a tenth (at least 1,000 characters). Every
- *   version in the run stays reconstructible from the stored updates.
+ *   had more than a tenth of its text (at least 1,000 characters) inserted
+ *   or deleted. A restore in between always starts a new one. Every version
+ *   in the run stays reconstructible from the stored updates.
  * - Every update, checkpoint and activity entry is kept for FULL_HISTORY_MS.
  * - Past that, updates are removed up to the newest base checkpoint older
  *   than FULL_HISTORY_MS (the compaction point), which is always kept, so
@@ -18,9 +19,10 @@
  */
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { batchBytes } from "./history";
+import { composeDescs, type AcceptedUpdate } from "./collabCore";
+import { HistoryError, batchBytes, loadUpdates, type CollabNote } from "./history";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const AGENT_CHECKPOINT_WINDOW_MS = 10 * 60 * 1000;
 export const AGENT_CHECKPOINT_MAX_VERSIONS = 500;
@@ -33,48 +35,54 @@ const RECENT_CHECKPOINTS_SCANNED = 10;
 export const FULL_HISTORY_MS = 30 * DAY_MS;
 export const DAILY_CHECKPOINTS_MS = 365 * DAY_MS;
 
-type CheckpointShape = Pick<
-  Doc<"noteCheckpoints">,
-  "kind" | "reason" | "connectionId" | "createdAt" | "version" | "textLength"
->;
-
-/* Whether an agent edit at `version` may point at an earlier checkpoint instead of saving its own. */
-export function canShareAgentCheckpoint(
-  checkpoint: CheckpointShape,
-  edit: { connectionId: Id<"agentConnections">; now: number; version: number; textLength: number },
-): boolean {
-  return (
-    checkpoint.reason === "before_agent_edit" &&
-    checkpoint.connectionId === edit.connectionId &&
-    edit.now - checkpoint.createdAt < AGENT_CHECKPOINT_WINDOW_MS &&
-    edit.version - checkpoint.version <= AGENT_CHECKPOINT_MAX_VERSIONS &&
-    Math.abs(edit.textLength - checkpoint.textLength) <=
-      Math.max(AGENT_CHECKPOINT_MIN_CHANGE_CHARS, checkpoint.textLength / 10)
-  );
+/* Characters inserted plus characters deleted by a run of updates. */
+function changedChars(updates: readonly AcceptedUpdate[]): number {
+  let changed = 0;
+  composeDescs(updates)?.iterChangedRanges((fromA, toA, fromB, toB) => {
+    changed += toA - fromA + (toB - fromB);
+  });
+  return changed;
 }
 
 /*
- * The checkpoint an agent edit can share, if any. Only the newest
- * checkpoint that marks a change of hands counts: a restore, connecting, or
- * another agent's edit in between always starts a new one. Periodic
- * checkpoints and kept-aside copies are skipped.
+ * The checkpoint an agent edit on this note can share instead of saving its
+ * own, if any. Only the newest checkpoint that marks a change of hands
+ * counts, so a restore or connecting in between always starts a new one.
+ * Periodic checkpoints and kept-aside copies are skipped.
  */
 export async function shareableAgentCheckpoint(
   ctx: QueryCtx,
-  note: Id<"notes">,
-  edit: Parameters<typeof canShareAgentCheckpoint>[1],
+  note: CollabNote,
+  now: number,
 ): Promise<Id<"noteCheckpoints"> | null> {
   const recent = await ctx.db
     .query("noteCheckpoints")
-    .withIndex("by_note", (q) => q.eq("note", note))
+    .withIndex("by_note", (q) => q.eq("note", note._id))
     .order("desc")
     .take(RECENT_CHECKPOINTS_SCANNED);
   const last = recent.find((checkpoint) => checkpoint.kind === "base" && checkpoint.reason !== "periodic");
-  return last && canShareAgentCheckpoint(last, edit) ? last._id : null;
+  if (
+    !last ||
+    last.reason !== "before_agent_edit" ||
+    now - last.createdAt >= AGENT_CHECKPOINT_WINDOW_MS ||
+    note.collab.version - last.version > AGENT_CHECKPOINT_MAX_VERSIONS
+  ) {
+    return null;
+  }
+  let since;
+  try {
+    since = await loadUpdates(ctx, note._id, last.version, note.collab.version);
+  } catch (error) {
+    if (error instanceof HistoryError) return null;
+    throw error;
+  }
+  return changedChars(since) <= Math.max(AGENT_CHECKPOINT_MIN_CHANGE_CHARS, last.textLength / 10) ? last._id : null;
 }
 
-// Work one compaction transaction may do before handing over to the next.
-// Bytes are counted from documents as they're read, as loadUpdates does.
+// Deletions one compaction transaction may make before handing over to the
+// next, counted by the size of what is deleted. Rows that are read and kept
+// aren't counted: they are the compaction point, found by index, and the
+// at most two checkpoints a day that thinning keeps.
 const MAX_DELETES_PER_RUN = 500;
 const MAX_DELETED_BYTES_PER_RUN = 4 * 1024 * 1024;
 const ROW_BYTES = 256;
@@ -109,18 +117,13 @@ export async function compactNoteHistory(ctx: MutationCtx, note: Id<"notes">, no
   const cutoff = now - FULL_HISTORY_MS;
   const budget = new Budget();
 
-  // Base checkpoint versions never decrease over time, so the first one
-  // older than the cutoff, newest version first, is the compaction point.
-  let floor: Doc<"noteCheckpoints"> | null = null;
-  for await (const checkpoint of ctx.db
+  // Base checkpoint versions never decrease over time, so the newest one
+  // saved before the cutoff is the compaction point.
+  const floor = await ctx.db
     .query("noteCheckpoints")
-    .withIndex("by_note_kind_version", (q) => q.eq("note", note).eq("kind", "base"))
-    .order("desc")) {
-    if (checkpoint.createdAt < cutoff) {
-      floor = checkpoint;
-      break;
-    }
-  }
+    .withIndex("by_note_kind_created", (q) => q.eq("note", note).eq("kind", "base").lt("createdAt", cutoff))
+    .order("desc")
+    .first();
 
   if (floor) {
     const floorVersion = floor.version;

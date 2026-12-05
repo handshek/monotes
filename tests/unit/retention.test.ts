@@ -84,36 +84,40 @@ describe("checkpoints before agent edits", () => {
     );
   });
 
-  it("saves a new checkpoint after the window, after another agent, and after a large change", async () => {
+  it("shares one checkpoint between agents taking turns on the same note", async () => {
     const t = setup();
     const { as: owner } = await signIn(t);
     await enableNote(owner, NOTE, "# Plan\n");
     const claude = await addAgent(t, owner, "Claude Code");
     const codex = await addAgent(t, owner, "Codex");
+    for (const line of ["a", "b", "c", "d"]) {
+      await agentEdit(line < "c" ? claude : codex, [{ type: "append", text: `${line}\n` }]);
+      await agentEdit(line < "c" ? codex : claude, [{ type: "append", text: `${line}${line}\n` }]);
+    }
+    expect((await agentCheckpoints(owner)).map((item) => item.agentName)).toEqual(["Claude Code"]);
+  });
+
+  it("saves a new checkpoint after the window, and after a large change even when the length stays the same", async () => {
+    const t = setup();
+    const { as: owner } = await signIn(t);
+    const block = "x".repeat(1_500);
+    await enableNote(owner, NOTE, `# Plan\n${block}\n`);
+    const claude = await addAgent(t, owner, "Claude Code");
 
     await agentEdit(claude, [{ type: "append", text: "a\n" }]);
     vi.advanceTimersByTime(AGENT_CHECKPOINT_WINDOW_MS);
     await agentEdit(claude, [{ type: "append", text: "b\n" }]);
     expect(await agentCheckpoints(owner)).toHaveLength(2);
 
-    await agentEdit(codex, [{ type: "append", text: "c\n" }]);
-    await agentEdit(claude, [{ type: "append", text: "d\n" }]);
-    expect((await agentCheckpoints(owner)).map((item) => item.agentName)).toEqual([
-      "Claude Code",
-      "Claude Code",
-      "Codex",
-      "Claude Code",
-    ]);
-
-    // This edit shares the last checkpoint; the next one finds the note
-    // 1,500 characters longer than that checkpoint and saves its own.
-    await agentEdit(claude, [{ type: "append", text: "x".repeat(1_500) }]);
-    expect(await agentCheckpoints(owner)).toHaveLength(4);
-    await agentEdit(claude, [{ type: "append", text: "e\n" }]);
+    // This rewrite shares the last checkpoint; the next edit finds 3,000
+    // characters changed since it, though the length didn't change, and saves its own.
+    await agentEdit(claude, [{ type: "replace", old: block, new: "y".repeat(1_500) }]);
+    expect(await agentCheckpoints(owner)).toHaveLength(2);
+    await agentEdit(claude, [{ type: "append", text: "c\n" }]);
     const checkpoints = await agentCheckpoints(owner);
-    expect(checkpoints).toHaveLength(5);
-    const text = await owner.query(api.collab.checkpointText, { noteId: NOTE, checkpointId: checkpoints[4].id });
-    expect(text?.text).toHaveLength("# Plan\na\nb\nc\nd\n".length + 1_500);
+    expect(checkpoints).toHaveLength(3);
+    const text = await owner.query(api.collab.checkpointText, { noteId: NOTE, checkpointId: checkpoints[2].id });
+    expect(text?.text).toBe(`# Plan\n${"y".repeat(1_500)}\na\nb\n`);
   });
 
   it("starts a new checkpoint after a restore", async () => {

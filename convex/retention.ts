@@ -5,14 +5,15 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
-import { DAILY_CHECKPOINTS_MS, FULL_HISTORY_MS, compactNoteHistory } from "./lib/retention";
+import { DAILY_CHECKPOINTS_MS, DAY_MS, FULL_HISTORY_MS, compactNoteHistory } from "./lib/retention";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 // A note has new work only when one of its checkpoints crosses an age
 // limit. Each sweep looks back a week past each limit, so up to a week of
 // missed runs is caught up; compacting a note again changes nothing.
 const SWEEP_LOOKBACK_MS = 7 * DAY_MS;
-const SWEEP_PAGE_SIZE = 1_000;
+// Each page schedules at most one compaction per note, plus the next page,
+// within Convex's limit of 1,000 scheduled functions per mutation.
+const SWEEP_PAGE_SIZE = 500;
 
 const AGE_LIMITS = { full: FULL_HISTORY_MS, daily: DAILY_CHECKPOINTS_MS } as const;
 

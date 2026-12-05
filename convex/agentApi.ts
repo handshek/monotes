@@ -325,12 +325,7 @@ async function resolveEdits(
   }
   const now = Date.now();
   const checkpointId =
-    (await shareableAgentCheckpoint(ctx, note._id, {
-      connectionId: connection._id,
-      now,
-      version: current,
-      textLength: note.content.length,
-    })) ??
+    (await shareableAgentCheckpoint(ctx, note, now)) ??
     (await insertCheckpoint(ctx, {
       note: note._id,
       version: current,
