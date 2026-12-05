@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../../convex/_generated/api";
 import { CHECKPOINT_INTERVAL, MAX_NOTE_CHARS } from "../../convex/lib/collabCore";
 import {
+  PROXY_SECRET,
   TestClient,
   agentFetch,
   createAgent,
@@ -200,7 +201,7 @@ describe("agent access", () => {
     const missing = await direct({});
     expect(missing.status).toBe(403);
     expect(errorCode(await missing.json())).toBe("forbidden");
-    expect((await direct({ "X-Monotes-Proxy-Secret": "test-proxy-secret-0123456789abcdeX" })).status).toBe(403);
+    expect((await direct({ "X-Monotes-Proxy-Secret": `${PROXY_SECRET.slice(0, -1)}X` })).status).toBe(403);
     expect((await direct({ "X-Monotes-Proxy-Secret": "" })).status).toBe(403);
     expect(await t.run((ctx) => ctx.db.query("agentRateWindows").collect())).toEqual([]);
 

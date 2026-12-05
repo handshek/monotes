@@ -111,7 +111,11 @@ async function refuseUnlessProxied(request: Request): Promise<Response | null> {
     return failure(503, "unavailable", "The agent API isn't configured on this deployment.");
   }
   if (!(await proxySecretMatches(expected, request.headers.get(AGENT_PROXY_SECRET_HEADER)))) {
-    return failure(403, "forbidden", "Use the agent API at /api/agent/v1/ on the Monotes site.");
+    return failure(
+      403,
+      "forbidden",
+      "Use the agent API at /api/agent/v1/ on the Monotes site. If you already do, the site's proxy secret doesn't match this deployment's.",
+    );
   }
   return null;
 }
