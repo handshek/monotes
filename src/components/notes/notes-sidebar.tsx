@@ -38,6 +38,7 @@ import {
 import {
   Icon,
   Add,
+  Download,
   Logout,
   OverflowMenuHorizontal,
   Search,
@@ -60,6 +61,7 @@ import { useNoteSync } from "@/contexts/note-sync-context";
 import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
 import { forgetLocalNote } from "@/lib/collab/store";
+import { downloadNote } from "@/lib/note-export";
 
 export default function NotesSidebar() {
   const { toggleSidebar, setOpenMobile } = useSidebar();
@@ -276,6 +278,10 @@ export default function NotesSidebar() {
                           <Icon icon={OverflowMenuHorizontal} />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent side="bottom" align="start">
+                          <DropdownMenuItem onClick={() => downloadNote(n.content)}>
+                            <Icon icon={Download} />
+                            Download as Markdown
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             variant="destructive"
                             onClick={() => setNoteToDelete(n.id)}
