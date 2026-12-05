@@ -6,6 +6,8 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const baseURL = process.env.MONOTES_BASE_URL ?? "http://127.0.0.1:3108";
 const evidenceDir = process.env.MONOTES_EVIDENCE_DIR ?? ".audit/collab/latest";
+// MONOTES_COLLAB_VIDEO=1 keeps every test's video at a compact, sharp size, for the landing page demo.
+const recordVideo = Boolean(process.env.MONOTES_COLLAB_VIDEO);
 
 export default defineConfig({
   testDir: "./tests/collab-e2e",
@@ -25,12 +27,16 @@ export default defineConfig({
     baseURL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    video: "retain-on-failure",
+    video: recordVideo ? { mode: "on", size: { width: 1920, height: 1200 } } : "retain-on-failure",
   },
   projects: [
     {
       name: "desktop-chromium",
-      use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 } },
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: recordVideo ? { width: 960, height: 600 } : { width: 1280, height: 900 },
+        deviceScaleFactor: recordVideo ? 2 : 1,
+      },
     },
   ],
 });
