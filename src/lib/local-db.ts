@@ -67,7 +67,8 @@ export interface RecoveryRecord {
     | "unsaved_typing"
     | "unsent"
     | "cloud_version"
-    | "before_cloud_version";
+    | "before_cloud_version"
+    | "after_disconnect";
   createdAt: number;
 }
 
