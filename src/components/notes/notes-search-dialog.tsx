@@ -26,7 +26,8 @@ interface NotesSearchDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSelect: (id: string) => void;
-  returnFocusRef: RefObject<HTMLElement | null>;
+  /** What opened the search, found again when it closes. */
+  findOpener: () => HTMLElement | null;
 }
 
 function SearchResults({
@@ -110,7 +111,7 @@ export default function NotesSearchDialog({
   open,
   onOpenChange,
   onSelect,
-  returnFocusRef,
+  findOpener,
 }: NotesSearchDialogProps) {
   const selectedNote = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -123,10 +124,10 @@ export default function NotesSearchDialog({
 
   // A chosen note takes focus in its editor; otherwise focus goes back to what opened the search.
   const focusAfterClose = () => {
-    const opener = returnFocusRef.current;
+    const opener = findOpener();
     const target = selectedNote.current
       ? document.querySelector<HTMLElement>('.cm-content[contenteditable="true"]')
-      : opener?.isConnected ? opener : document.querySelector<HTMLElement>('nav button[aria-label="Toggle sidebar"]');
+      : opener ?? document.querySelector<HTMLElement>('nav button[aria-label="Toggle sidebar"]');
     selectedNote.current = false;
     return target ?? true;
   };
