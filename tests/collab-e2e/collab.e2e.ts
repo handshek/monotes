@@ -435,7 +435,8 @@ test("each owner has a separate space on a device", async ({ page }) => {
   await waitForStoredContent(page, id, "only the first account");
 
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  // The open note can also offer Sign in once it leaves the owner's space, so check the sidebar's offer.
+  await expect(page.getByText("Sign in to sync notes to the cloud")).toBeVisible();
   await page.goto(`/${id}`);
   await expect(page.getByText("Note not found")).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
@@ -444,7 +445,7 @@ test("each owner has a separate space on a device", async ({ page }) => {
   await page.goto(`/${id}`);
   await expect(page.getByText("Note not found")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByText("Sign in to sync notes to the cloud")).toBeVisible();
 
   await signIn(page, "first", first);
   await page.goto(`/${id}`);
@@ -482,7 +483,8 @@ test("connect an agent with one message: code accepted, read verified, then it e
     const saved = await bash(connect, configDir);
     expect(saved).toContain("Saved Monotes access as");
     const [file] = await readdir(configDir);
-    expect(file).toMatch(new RegExp(`^127\\.0\\.0\\.1-${new URL(baseURL ?? "").port}-[a-z0-9]+\\.env$`));
+    const { hostname, port } = new URL(baseURL ?? "");
+    expect(file).toMatch(new RegExp(`^${hostname.replaceAll(".", "\\.")}-${port}-[a-z0-9]+\\.env$`));
     expect((await stat(path.join(configDir, file))).mode & 0o777).toBe(0o600);
     const accessFile = await readFile(path.join(configDir, file), "utf8");
     expect(saved).not.toContain(/MONOTES_AGENT_KEY=(\S+)/.exec(accessFile)?.[1] ?? "never");
