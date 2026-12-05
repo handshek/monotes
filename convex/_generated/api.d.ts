@@ -23,6 +23,7 @@ import type * as lib_agentAuth from "../lib/agentAuth.js";
 import type * as lib_boundedBody from "../lib/boundedBody.js";
 import type * as lib_collabCore from "../lib/collabCore.js";
 import type * as lib_history from "../lib/history.js";
+import type * as lib_noteListing from "../lib/noteListing.js";
 import type * as notes from "../notes.js";
 import type * as pairing from "../pairing.js";
 import type * as user from "../user.js";
@@ -46,6 +47,7 @@ declare const fullApi: ApiFromModules<{
   "lib/boundedBody": typeof lib_boundedBody;
   "lib/collabCore": typeof lib_collabCore;
   "lib/history": typeof lib_history;
+  "lib/noteListing": typeof lib_noteListing;
   notes: typeof notes;
   pairing: typeof pairing;
   user: typeof user;

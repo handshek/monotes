@@ -1,13 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
-import type { NoteContent } from "@/lib/local-db";
-import { listOwnerNotes } from "@/lib/local-notes";
-import { useCurrentOwner } from "@/lib/current-owner";
 import { useSearchCloudNotes } from "@/lib/cloud-notes";
+import { useNoteList, type NoteListEntry } from "@/hooks/useNoteList";
 
-export type NoteSearchResult = Pick<NoteContent, "id" | "content" | "updatedAt">;
+export type NoteSearchResult = NoteListEntry;
 
 export function useNoteSearch(searchQuery: string) {
   const trimmedQuery = searchQuery.trim();
@@ -18,15 +15,11 @@ export function useNoteSearch(searchQuery: string) {
     return () => window.clearTimeout(timer);
   }, [trimmedQuery]);
 
-  const owner = useCurrentOwner();
-  const localNotes = useLiveQuery(
-    async () => (owner ? listOwnerNotes(owner) : undefined),
-    [owner],
-  );
+  const { local: localNotes, notes: listedNotes } = useNoteList();
   const cloudNotes = useSearchCloudNotes(query || undefined);
 
   const notes = useMemo<NoteSearchResult[]>(() => {
-    if (!query) return localNotes ?? [];
+    if (!query) return listedNotes ?? [];
 
     const lowercaseQuery = query.toLowerCase();
     const matches = (localNotes ?? []).filter((note) =>
@@ -42,7 +35,7 @@ export function useNoteSearch(searchQuery: string) {
       }));
 
     return [...matches, ...cloudOnly];
-  }, [localNotes, cloudNotes, query]);
+  }, [localNotes, listedNotes, cloudNotes, query]);
 
   return { notes, query, isLoading: localNotes === undefined };
 }

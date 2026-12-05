@@ -59,7 +59,8 @@ describe("an existing device opens the new release", () => {
     expect((await db.notes.get("from_old_tab"))?.owner).toBeUndefined();
 
     // A confirmed sign-in; the account's cloud holds these notes.
-    await confirmSignIn(A, { listNoteIds: async () => ["newer_here", "newer_there", "ai", "connected"] });
+    const held = ["newer_here", "newer_there", "ai", "connected"];
+    await confirmSignIn(A, { listNotes: async () => held.map((noteId) => ({ noteId, head: "", words: 0, updatedAt: 1 })) });
     const owners = Object.fromEntries((await db.notes.toArray()).map((n) => [n.id, n.owner]));
     // The old tab's note is adopted on sign-in, and claimed if the cloud has it.
     expect(owners).toMatchObject({ newer_here: A, newer_there: A, ai: A, connected: A, unbacked: LOCAL_OWNER, plain: LOCAL_OWNER, from_old_tab: LOCAL_OWNER });

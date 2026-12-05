@@ -28,7 +28,7 @@ Once the app has loaded, you can edit and search local notes without a network c
 
 Cloud sync is optional for each note. Sign in with Google, select **Local Only** in the note's status bar, and confirm **Sync to Cloud** to upload it and enable background sync. Signing in does not upload every local note.
 
-A Synced note follows your account across devices. Each device uploads your edits in the background, including after you leave the note, reload or reconnect, and brings in newer text when you open the note or while it stays open. If two devices change the same note, your typing stays in the editor and the other text is saved under **Kept text** on that device. Notes don't merge unless they're connected for agents. A note deleted on another device becomes Local only here, and **Sync to Cloud** can bring it back.
+A Synced note follows your account across devices. Once you sign in, a device lists every Synced and connected note in your account, including ones it has never opened, and copies a note's text over when you first open it. Each device uploads your edits in the background, including after you leave the note, reload or reconnect, and brings in newer text when you open the note or while it stays open. If two devices change the same note, your typing stays in the editor and the other text is saved under **Kept text** on that device. Notes don't merge unless they're connected for agents. A note deleted on another device becomes Local only here, and **Sync to Cloud** can bring it back.
 
 Each signed-in account and the signed-out Local user have separate notes on a device. Signing out hides your notes without deleting them. The note's status bar shows **Synced** only when the cloud holds its text, and otherwise **Syncing**, **Waiting to upload** or **Sign in to sync**. Sync across two signed-in devices is covered by the collaboration browser tests against a local backend, not against a deployed one.
 
@@ -81,6 +81,12 @@ bunx convex dev
 ```
 
 Follow the CLI prompts to select or create your development deployment. The CLI writes `CONVEX_DEPLOYMENT` and `NEXT_PUBLIC_CONVEX_URL` to `.env.local`. Keep that file out of Git.
+
+A deployment that stored notes before note listings existed lists them on other devices only after one backfill. Run it once after pushing the functions; running it again changes nothing. Add `--prod` to run it on the production deployment.
+
+```sh
+bunx convex run notes:backfillListings
+```
 
 For Google sign-in, configure the development deployment with the [Convex Auth setup guide](https://github.com/get-convex/convex-auth/blob/main/docs/pages/setup/manual.mdx) and [Google OAuth guide](https://github.com/get-convex/convex-auth/blob/main/docs/pages/config/oauth/google.mdx). The app's providers and auth routes are already implemented. Set `SITE_URL`, `JWT_PRIVATE_KEY`, `JWKS`, `AUTH_GOOGLE_ID`, and `AUTH_GOOGLE_SECRET` in the Convex deployment, not in public client variables. For the default local server, `SITE_URL` is `http://localhost:3000`.
 
