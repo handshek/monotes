@@ -131,6 +131,43 @@ describe.each([
     expect(await cloud.fetch("Note000002")).toBeNull();
   });
 
+  describe("remove, for Stop syncing", () => {
+    it("deletes the cloud copy, and a later background upload is refused as deleted", async () => {
+      const { cloud, read } = await harness();
+      await cloud.upload(note("first"), background);
+      expect(await cloud.remove(NOTE)).toBe("removed");
+      expect(await read(NOTE)).toBeNull();
+      expect(await cloud.listNoteIds()).toEqual([]);
+      expect(await cloud.upload(note("from another device"), { baseRevision: 1 })).toEqual({ status: "deleted" });
+    });
+
+    it("lets an explicit sync bring the note back afterwards", async () => {
+      const { cloud, read } = await harness();
+      await cloud.upload(note("first"), background);
+      await cloud.remove(NOTE);
+      expect((await cloud.upload(note("again"), { baseRevision: null, explicit: true })).status).toBe("ok");
+      expect(await read(NOTE)).toBe("again");
+    });
+
+    it("treats a missing note as removed", async () => {
+      const { cloud } = await harness();
+      expect(await cloud.remove(NOTE)).toBe("removed");
+    });
+
+    it("leaves a note connected for agents alone", async () => {
+      const { cloud, connect } = await harness();
+      await connect(NOTE, "shared");
+      expect(await cloud.remove(NOTE)).toBe("connected");
+      expect(await cloud.upload(note("whole note"), background)).toEqual({ status: "connected" });
+    });
+
+    it("reports a signed-out session", async () => {
+      const { cloud, signedOutCloud } = await harness();
+      await cloud.upload(note("first"), background);
+      expect(await signedOutCloud().remove(NOTE)).toBe("signed_out");
+    });
+  });
+
   it("lists only the ids of notes it holds", async () => {
     const { cloud, remove } = await harness();
     await cloud.upload(note("first"), background);

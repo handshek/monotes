@@ -267,6 +267,142 @@ describe("first upload", () => {
   });
 });
 
+describe("stop syncing", () => {
+  const stored = async () => (await getDB().notes.get(NOTE))!;
+  const synced = (content: string) => ({ ...row(content), cloudRevision: 1 });
+  const cloudWith = (content: string) => {
+    const cloud = new MemoryCloud();
+    cloud.rows.set(NOTE, { content, updatedAt: 1, revision: 1 });
+    return cloud;
+  };
+
+  it("keeps the note here as Local only and deletes the cloud copy", async () => {
+    await getDB().notes.put(synced("text"));
+    const cloud = cloudWith("text");
+    await startQueue(cloud).stopSyncing(NOTE);
+    expect(await stored()).toMatchObject({ content: "text", cloudStatus: "local" });
+    expect((await stored()).cloudRevision).toBeUndefined();
+    expect(cloud.rows.get(NOTE)?.deleted).toBe(true);
+  });
+
+  it("cancels an upload waiting in the queue, so its text never leaves the device", async () => {
+    await getDB().notes.put(synced("text"));
+    const cloud = cloudWith("text");
+    const queue = startQueue(cloud, { timing: { ...timing, debounceMs: 200 } });
+    await wait(30);
+    await type(synced("text"), "typed, not yet sent");
+    await vi.waitFor(() => expect(queue.statusOf(NOTE)).toBe("syncing"));
+    await queue.stopSyncing(NOTE);
+    await wait(250);
+    expect(await pending()).toBeUndefined();
+    expect(cloud.uploads).toEqual([]);
+    expect(await stored()).toMatchObject({ content: "typed, not yet sent", cloudStatus: "local" });
+  });
+
+  it("waits for an upload already in flight, and the note stays Local only", async () => {
+    await getDB().notes.put(synced("text"));
+    await type(synced("text"), "in flight");
+    const cloud = cloudWith("text");
+    let release!: () => void;
+    cloud.gate = new Promise((resolve) => { release = resolve; });
+    const held = new Set<string>();
+    const waiters: (() => void)[] = [];
+    const lock: NoteLock = async (noteId, task, options) => {
+      while (held.has(noteId)) {
+        if (!options?.wait) return false;
+        await new Promise<void>((resolve) => waiters.push(resolve));
+      }
+      held.add(noteId);
+      try { await task(); } finally {
+        held.delete(noteId);
+        waiters.splice(0).forEach((wake) => wake());
+      }
+      return true;
+    };
+    const queue = startQueue(cloud, { lock });
+    await vi.waitFor(() => expect(held.has(NOTE)).toBe(true));
+    const stopping = queue.stopSyncing(NOTE);
+    await wait(10);
+    expect(cloud.rows.get(NOTE)?.deleted).toBeFalsy();
+    release();
+    await stopping;
+    expect(cloud.uploads).toEqual(["in flight"]);
+    expect(cloud.rows.get(NOTE)?.deleted).toBe(true);
+    expect(await stored()).toMatchObject({ content: "in flight", cloudStatus: "local" });
+    expect(await pending()).toBeUndefined();
+  });
+
+  it("stays Synced, with its upload still waiting, when the cloud copy can't be deleted", async () => {
+    await getDB().notes.put(synced("text"));
+    await type(synced("text"), "unsent");
+    const cloud = cloudWith("text");
+    const queue = startQueue(cloud, { timing: { ...timing, debounceMs: 10_000 } });
+    cloud.failNext = 1;
+    await expect(queue.stopSyncing(NOTE)).rejects.toThrow("still Synced");
+    expect(await stored()).toMatchObject({ content: "unsent", cloudStatus: "synced", cloudRevision: 1 });
+    expect(cloud.rows.get(NOTE)?.deleted).toBeFalsy();
+    // The waiting upload goes out again, without waiting for another edit.
+    await settled();
+    expect(cloud.rows.get(NOTE)?.content).toBe("unsent");
+  });
+
+  it("keeps typing that lands while the cloud copy is being deleted, if that fails", async () => {
+    await getDB().notes.put(synced("text"));
+    const cloud = cloudWith("text");
+    let fail!: () => void;
+    cloud.gate = new Promise((_resolve, reject) => { fail = () => reject(new Error("network")); });
+    const stopping = startQueue(cloud).stopSyncing(NOTE);
+    await vi.waitFor(async () => expect((await stored()).cloudStatus).toBe("local"));
+    await type(await stored(), "typed meanwhile");
+    fail();
+    await expect(stopping).rejects.toThrow("still Synced");
+    expect(await stored()).toMatchObject({ content: "typed meanwhile", cloudStatus: "synced" });
+    expect(await pending()).toBeDefined();
+  });
+
+  it("leaves a note connected on another device alone and stays Synced", async () => {
+    await getDB().notes.put(synced("text"));
+    const cloud = new MemoryCloud();
+    cloud.rows.set(NOTE, { content: "shared", updatedAt: 1, revision: 0, connected: true });
+    await expect(startQueue(cloud).stopSyncing(NOTE)).rejects.toThrow("connected for agents");
+    expect((await stored()).cloudStatus).toBe("synced");
+    expect(cloud.rows.get(NOTE)?.deleted).toBeFalsy();
+  });
+
+  it("refuses offline, signed out or for another owner, changing nothing", async () => {
+    await getDB().notes.put(synced("text"));
+    const cloud = cloudWith("text");
+    await expect(startQueue(cloud, { isOnline: () => false }).stopSyncing(NOTE)).rejects.toThrow("internet");
+    const signedOut = new UploadQueue(cloud, { timing, isOnline: () => true });
+    await expect(signedOut.stopSyncing(NOTE)).rejects.toThrow("Sign in");
+    await getDB().notes.put({ ...synced("text"), owner: "user_b" });
+    await expect(startQueue(cloud).stopSyncing(NOTE)).rejects.toThrow("someone else");
+    expect((await stored()).cloudStatus).toBe("synced");
+    expect(cloud.rows.get(NOTE)?.deleted).toBeFalsy();
+  });
+
+  it("turns another device's copy Local only with a notice, without bringing the cloud copy back", async () => {
+    // This device stops syncing.
+    await getDB().notes.put(synced("text"));
+    const cloud = cloudWith("text");
+    await startQueue(cloud).stopSyncing(NOTE);
+    stops.forEach((stop) => stop());
+    stops = [];
+    // Another device still holds a Synced copy and edits it.
+    await getDB().delete();
+    await getDB().open();
+    await getDB().notes.put(synced("text"));
+    await type(synced("text"), "edited on the other device");
+    const notices: string[] = [];
+    startQueue(cloud, { onDeletedElsewhere: (id) => notices.push(id) });
+    await settled();
+    expect(await stored()).toMatchObject({ content: "edited on the other device", cloudStatus: "local" });
+    expect(notices).toEqual([NOTE]);
+    expect(cloud.rows.get(NOTE)?.deleted).toBe(true);
+    expect(cloud.uploads).toEqual([]);
+  });
+});
+
 describe("version check", () => {
   const stored = async () => (await getDB().notes.get(NOTE))!;
   const kept = async () => (await getDB().recoveries.toArray()).map(({ text, reason }) => ({ text, reason }));

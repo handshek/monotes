@@ -1,4 +1,4 @@
-import type { CloudVersion, NoteCloud, UploadOptions, UploadResult } from "../../src/lib/note-cloud";
+import type { CloudVersion, NoteCloud, RemoveResult, UploadOptions, UploadResult } from "../../src/lib/note-cloud";
 
 interface CloudRow {
   content: string;
@@ -48,6 +48,19 @@ export class MemoryCloud implements NoteCloud {
 
   async listNoteIds() {
     return [...this.rows].filter(([, row]) => !row.deleted).map(([id]) => id);
+  }
+
+  async remove(noteId: string): Promise<RemoveResult> {
+    await this.gate;
+    if (this.failNext > 0) {
+      this.failNext--;
+      throw new Error("network");
+    }
+    if (this.signedOut) return "signed_out";
+    const row = this.rows.get(noteId);
+    if (row?.connected && !row.deleted) return "connected";
+    if (row) row.deleted = true;
+    return "removed";
   }
 
   private write(note: { id: string; content: string; updatedAt: number }, revision: number): UploadResult {

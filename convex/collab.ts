@@ -510,12 +510,18 @@ export const restoreCheckpoint = mutation({
  * every agent grant on it is removed in the same transaction.
  */
 export const deleteCloudNote = mutation({
-  args: { noteId: v.string() },
-  handler: async (ctx, { noteId }) => {
+  args: {
+    noteId: v.string(),
+    // Stop syncing removes an ordinary note's cloud copy. If another device
+    // connected the note meanwhile, its history and grants must stay.
+    onlyOrdinary: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { noteId, onlyOrdinary }) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
+    if (onlyOrdinary && note.collab && !note.deletedAt) return { status: "connected" as const };
     if (!note.deletedAt) await ctx.db.patch(note._id, { deletedAt: Date.now() });
     await removeGrantsForNote(ctx, note._id);
     return { status: "deleted" as const };
