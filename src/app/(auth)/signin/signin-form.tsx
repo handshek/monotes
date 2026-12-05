@@ -59,7 +59,8 @@ export function SigninForm({
         </FrameHeader>
         <FrameBody className="gap-4">
           <FrameDescription>
-            Sign in to sync your notes across devices.
+            Sign in to sync your notes across devices and connect coding
+            agents like Claude Code, Codex and Cursor to the notes you choose.
           </FrameDescription>
           <Button className="w-full" onClick={handleSignIn} pending={isLoading}>
             <GoogleMark />

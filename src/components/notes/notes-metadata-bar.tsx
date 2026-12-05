@@ -227,8 +227,8 @@ export default function NotesMetadataBar({
           </DialogHeader>
           <DialogBody>
             <DialogDescription>
-              To sync your notes to the cloud and access them from anywhere, you
-              need to sign in.
+              Sign in to open this note on your other devices. Signing in also
+              lets you connect a coding agent to a note.
             </DialogDescription>
           </DialogBody>
           <DialogFooter>

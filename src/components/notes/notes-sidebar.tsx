@@ -305,7 +305,7 @@ export default function NotesSidebar() {
                 Sign in
               </Button>
               <p className="type-caption text-text-2">
-                Sign in to sync notes to the cloud
+                Sign in to sync notes across devices and connect coding agents
               </p>
             </div>
           </Unauthenticated>
