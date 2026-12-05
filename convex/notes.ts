@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { MAX_NOTE_CHARS, isNoteId } from "./lib/collabCore";
 import { removeGrantsForNote } from "./lib/history";
+import { reserveStorage } from "./lib/usage";
 
 // Connected notes accept changes only through versioned collaboration
 // updates. A whole-note write, for example from an older open tab, must
@@ -87,6 +88,9 @@ export const uploadNote = mutation({
       .first();
 
     if (!existing) {
+      if (!(await reserveStorage(ctx, userId, { notes: 1, chars: args.content.length }))) {
+        return { status: "storage_full" as const };
+      }
       await ctx.db.insert("notes", {
         userId,
         noteId: args.noteId,
@@ -111,6 +115,9 @@ export const uploadNote = mutation({
       }
     }
 
+    if (!(await reserveStorage(ctx, userId, { notes: 0, chars: args.content.length - existing.content.length }))) {
+      return { status: "storage_full" as const };
+    }
     await ctx.db.patch(existing._id, {
       content: args.content,
       updatedAt: args.updatedAt,

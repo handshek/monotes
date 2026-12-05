@@ -166,6 +166,12 @@ const schema = defineSchema({
     checkpointId: v.optional(v.id("noteCheckpoints")),
     createdAt: v.number(),
   }).index("by_note", ["note"]),
+  // Cloud storage counted against each account's quota (lib/usage.ts).
+  accountUsage: defineTable({
+    userId: v.id("users"),
+    notes: v.number(),
+    chars: v.number(),
+  }).index("by_user", ["userId"]),
   agentRateWindows: defineTable({
     connectionId: v.id("agentConnections"),
     windowStart: v.number(),

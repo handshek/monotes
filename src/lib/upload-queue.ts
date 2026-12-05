@@ -12,10 +12,11 @@ export interface UploadTiming {
 const TIMING: UploadTiming = { debounceMs: 3_000, retryBaseMs: 5_000, retryMaxMs: 60_000 };
 
 /* Uploads the server refused for a reason retrying can't fix; a new edit tries again. */
-export type UploadRefusal = Extract<UploadResult["status"], "too_large" | "invalid">;
+export type UploadRefusal = Extract<UploadResult["status"], "too_large" | "storage_full" | "invalid">;
 
 const REFUSAL_MESSAGES: Record<UploadRefusal, string> = {
   too_large: "This note is over 200,000 characters. Shorten it to sync.",
+  storage_full: "Your cloud storage is full, so this note stays on this device.",
   invalid: "This note can’t be synced.",
 };
 

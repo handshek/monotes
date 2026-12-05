@@ -25,6 +25,7 @@ import type * as lib_boundedBody from "../lib/boundedBody.js";
 import type * as lib_collabCore from "../lib/collabCore.js";
 import type * as lib_history from "../lib/history.js";
 import type * as lib_retention from "../lib/retention.js";
+import type * as lib_usage from "../lib/usage.js";
 import type * as notes from "../notes.js";
 import type * as pairing from "../pairing.js";
 import type * as retention from "../retention.js";
@@ -51,6 +52,7 @@ declare const fullApi: ApiFromModules<{
   "lib/collabCore": typeof lib_collabCore;
   "lib/history": typeof lib_history;
   "lib/retention": typeof lib_retention;
+  "lib/usage": typeof lib_usage;
   notes: typeof notes;
   pairing: typeof pairing;
   retention: typeof retention;

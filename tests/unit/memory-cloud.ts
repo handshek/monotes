@@ -15,6 +15,8 @@ export class MemoryCloud implements NoteCloud {
   uploads: string[] = [];
   failNext = 0;
   signedOut = false;
+  /* Refuses any upload that would store more, like an account at its quota. */
+  storageFull = false;
   /* Holds uploads open until released, like a request still in flight. */
   gate: Promise<void> | null = null;
 
@@ -31,7 +33,7 @@ export class MemoryCloud implements NoteCloud {
     if (!isNoteId(note.id)) return { status: "invalid" };
     if (note.content.length > MAX_NOTE_CHARS) return { status: "too_large" };
     const row = this.rows.get(note.id);
-    if (!row) return this.write(note, 1);
+    if (!row) return this.storageFull ? { status: "storage_full" } : this.write(note, 1);
     if (row.connected) return { status: "connected" };
     if (row.deleted && !explicit) return { status: "deleted" };
     if (!row.deleted) {
@@ -40,6 +42,7 @@ export class MemoryCloud implements NoteCloud {
         return { status: "conflict", cloud: { content: row.content, updatedAt: row.updatedAt, revision: row.revision } };
       }
     }
+    if (this.storageFull && note.content.length > row.content.length) return { status: "storage_full" };
     return this.write(note, row.revision + 1);
   }
 
