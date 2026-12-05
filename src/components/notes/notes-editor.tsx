@@ -8,6 +8,7 @@ import { EditorState } from "@codemirror/state";
 import { vim } from "@replit/codemirror-vim";
 import { toast } from "@/components/sodium/ui/toast";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
+import { clickableLinks } from "./clickable-links";
 import { Unauthenticated } from "convex/react";
 import { useRouter } from "next/navigation";
 import { useLocalNote } from "@/hooks/useLocalNote";
@@ -86,6 +87,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
     const exts = [
       markdown(),
       keepCursorOnCloudText,
+      clickableLinks(),
       ...editorThemeExtensions(),
       EditorView.scrollMargins.of(() => ({ top: 200, bottom: 200 })),
       keymap.of([{ key: "Mod-s", run: handleSave, preventDefault: true }]),

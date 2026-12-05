@@ -12,6 +12,7 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { basicSetup } from "@uiw/codemirror-extensions-basic-setup";
 import { vim } from "@replit/codemirror-vim";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
+import { clickableLinks } from "./clickable-links";
 import NotesMetadataBar from "./notes-metadata-bar";
 import RecoveryNotice from "./recovery-notice";
 import WelcomeDialog from "./welcome-dialog";
@@ -143,6 +144,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
             setup.of(setupOptions(current)),
             keymap.of([indentWithTab]),
             markdown(),
+            clickableLinks(),
             ...editorThemeExtensions(),
             EditorView.scrollMargins.of(() => ({ top: 200, bottom: 200 })),
             keymap.of([{ key: "Mod-s", run: () => saveRef.current(), preventDefault: true }]),
