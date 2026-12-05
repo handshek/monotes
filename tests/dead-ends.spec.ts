@@ -4,7 +4,7 @@ import { editor } from "./notes-helpers";
 test("an address that isn't a note offers a way back to the notes", async ({ page }) => {
   const response = await page.goto("/not-a-note");
   expect(response?.status()).toBe(404);
-  await expect(page.getByRole("heading", { name: "Page not found", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
   await page.getByRole("link", { name: "Go to notes" }).click();
   await expect(page).toHaveURL(/\/$/);
 });

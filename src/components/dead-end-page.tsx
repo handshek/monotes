@@ -31,8 +31,7 @@ export default function DeadEndPage({ reason, title, description, action, code }
       <Empty reason={reason} className="h-fit max-w-(--overlay-lg)">
         <EmptyIcon />
         <EmptyHeader>
-          {/* The page's only heading, so it reads as level 1. */}
-          <EmptyTitle aria-level={1}>{title}</EmptyTitle>
+          <EmptyTitle>{title}</EmptyTitle>
           <EmptyDescription>{description}</EmptyDescription>
           {code && (
             <EmptyDescription>
