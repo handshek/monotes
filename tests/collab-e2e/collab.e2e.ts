@@ -448,13 +448,13 @@ test("a lapsed session doesn't delete a Synced note on this device alone", async
   await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
   await expect(syncStatus(page)).toHaveText("Synced");
 
+  await lapseSession(page);
   const row = page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: "Quarterly plan" });
   await row.hover();
   await row.getByRole("button", { name: "Options" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const confirmation = page.getByRole("alertdialog", { name: "Delete “Quarterly plan”?" });
   await expect(confirmation).toContainText("Monotes erases the cloud copy 30 days later.");
-  await lapseSession(page);
   await confirmation.getByRole("button", { name: "Delete note" }).click();
 
   await expect(confirmation.getByRole("alert")).toHaveText(
