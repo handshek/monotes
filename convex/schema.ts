@@ -15,6 +15,8 @@ export const checkpointReason = v.union(
   v.literal("before_restore"),
   v.literal("unchosen_copy"),
   v.literal("late_overlap_draft"),
+  // A periodic checkpoint kept by retention as its day's saved version.
+  v.literal("daily"),
 );
 
 export const grantAccess = v.union(v.literal("read"), v.literal("edit"));
@@ -71,7 +73,9 @@ const schema = defineSchema({
     createdAt: v.number(),
   })
     .index("by_note_kind_version", ["note", "kind", "version"])
-    .index("by_note", ["note"]),
+    .index("by_note", ["note"])
+    // Lets the retention sweep find notes whose checkpoints just aged out.
+    .index("by_created", ["createdAt"]),
   // Checkpoint text lives apart from its metadata so listing checkpoints
   // never reads every stored copy of the note.
   noteCheckpointBodies: defineTable({ text: v.string() }),

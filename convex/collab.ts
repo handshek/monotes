@@ -135,6 +135,11 @@ export const stepsSince = query({
       if (batches.length > 0 && (batches.length >= STEPS_PAGE_SIZE || bytes > STEPS_PAGE_BYTES)) break;
       batches.push(batch);
     }
+    // Retention removed the updates after `since`; the client starts again
+    // from the current text, keeping any unsent typing aside.
+    if (batches.length === 0 ? since < note.collab.version : batches[0].fromVersion > since) {
+      return { status: "invalid_base" as const };
+    }
     const agentIds = batches.flatMap((batch) =>
       batch.author.kind === "agent" ? [batch.author.connectionId] : [],
     );

@@ -41,6 +41,7 @@ const CHECKPOINT_LABELS: Record<Checkpoint["reason"], string> = {
   before_restore: "Before a restore",
   unchosen_copy: "The copy not chosen when connecting",
   late_overlap_draft: "Your offline edits before they were merged",
+  daily: "Saved version of the day",
 };
 
 function when(timestamp: number) {
@@ -83,8 +84,10 @@ function ActivityComparison({ noteId, item }: { noteId: string; item: Activity }
   if (checkpoint === undefined || after === undefined || exactBefore === undefined) {
     return <p role="status" className="mt-2 type-body-sm text-text-2">Loading…</p>;
   }
-  if (!checkpoint || !after) return <p className="mt-2 type-body-sm text-text-2">This comparison isn’t available.</p>;
+  const unavailable = <p className="mt-2 type-body-sm text-text-2">This comparison isn’t available.</p>;
+  if (!after) return unavailable;
   if (item.kind === "late_overlap") {
+    if (!checkpoint) return unavailable;
     return (
       <div className="mt-2 flex flex-col items-start gap-2">
         <p className="type-body-sm text-text-2">Merged result compared with what you typed offline:</p>
@@ -93,7 +96,8 @@ function ActivityComparison({ noteId, item }: { noteId: string; item: Activity }
       </div>
     );
   }
-  const before = exactBefore?.text ?? checkpoint.text;
+  const before = exactBefore?.text ?? checkpoint?.text;
+  if (before === undefined) return unavailable;
   return (
     <div className="mt-2 flex flex-col items-start gap-2">
       <p className="type-body-sm text-text-2">Before compared with right after this change:</p>
