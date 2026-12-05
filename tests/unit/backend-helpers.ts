@@ -4,11 +4,20 @@ import { ChangeSet, type ChangeSpec } from "@codemirror/state";
 import { api } from "../../convex/_generated/api";
 import schema from "../../convex/schema";
 import { serializeChanges, toText } from "../../convex/lib/collabCore";
+import { AGENT_PROXY_SECRET_HEADER } from "../../convex/lib/agentProxySecret";
 
 export const modules = import.meta.glob("../../convex/**/*.ts");
 
+export const PROXY_SECRET = "test-proxy-secret-0123456789abcdef";
+
 export function setup() {
+  process.env.MONOTES_AGENT_PROXY_SECRET = PROXY_SECRET;
   return convexTest(schema, modules);
+}
+
+/* Headers for a request as the Monotes proxy sends it. */
+export function viaProxy(headers: Record<string, string> = {}): Record<string, string> {
+  return { [AGENT_PROXY_SECRET_HEADER]: PROXY_SECRET, ...headers };
 }
 
 export type Backend = ReturnType<typeof setup>;
@@ -75,10 +84,10 @@ export function agentFetch(t: Backend, token: string) {
   return async (path: string, init: { method?: string; body?: unknown } = {}) => {
     const response = await t.fetch(`/agent/v1/${path}`, {
       method: init.method ?? "GET",
-      headers: {
+      headers: viaProxy({
         Authorization: `Bearer ${token}`,
         ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
+      }),
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
     const json: unknown = await response.json();
