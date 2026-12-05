@@ -51,7 +51,7 @@ import { setCurrentOwner, useCurrentOwner } from "@/lib/current-owner";
 import { getDB, LOCAL_OWNER } from "@/lib/local-db";
 import { useLiveQuery } from "dexie-react-hooks";
 import { generateSlug } from "@/lib/ids";
-import { summarizeNote, UNTITLED_NOTE } from "@/lib/note-summary";
+import { noteTitle, summarizeNote, UNTITLED_NOTE } from "@/lib/note-summary";
 import { Authenticated, Unauthenticated, useMutation, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useRouter, usePathname } from "next/navigation";
@@ -268,7 +268,7 @@ export default function NotesSidebar() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
-                              aria-label="Options"
+                              aria-label={`Options for ${noteTitle(n.content)}`}
                               className="md:opacity-0 md:group-hover/note:opacity-100 md:group-focus-within/note:opacity-100 md:data-popup-open:opacity-100"
                             />
                           }

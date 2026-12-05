@@ -38,7 +38,7 @@ export default function SettingsTrigger() {
       <Button
         variant="ghost"
         size="icon"
-        aria-label="settings"
+        aria-label="Settings"
         onClick={() => setOpen(true)}
       >
         <Icon icon={Settings} />
