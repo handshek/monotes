@@ -1,7 +1,8 @@
 /*
  * HTTP surface for an existing coding agent, served under /agent/v1/.
- * The Monotes web app proxies /api/agent/v1/* here. Responses are JSON
- * with a single error shape and are never cached.
+ * The Monotes web app proxies /api/agent/v1/* here, and only requests that
+ * carry the proxy's shared secret are served. Responses are JSON with a
+ * single error shape and are never cached.
  */
 import { z } from "zod";
 import { internal } from "./_generated/api";
@@ -14,6 +15,7 @@ import {
   sha256Hex,
   tokenLabel,
 } from "./lib/agentAuth";
+import { AGENT_PROXY_SECRET_HEADER, configuredProxySecret, proxySecretMatches } from "./lib/agentProxySecret";
 import { readBoundedText } from "./lib/boundedBody";
 import { MAX_AGENT_BODY_BYTES, MAX_AGENT_EDITS } from "./lib/collabCore";
 import type { ApiResult } from "./agentApi";
@@ -101,7 +103,22 @@ async function pair(ctx: ActionCtx, request: Request): Promise<Response> {
   });
 }
 
+/* Refuses anything that didn't come through the Monotes proxy, before any other work. */
+async function refuseUnlessProxied(request: Request): Promise<Response | null> {
+  const expected = configuredProxySecret(process.env.MONOTES_AGENT_PROXY_SECRET);
+  if (!expected) {
+    console.error("The agent API is off: set MONOTES_AGENT_PROXY_SECRET (32 or more characters) on this deployment.");
+    return failure(503, "unavailable", "The agent API isn't configured on this deployment.");
+  }
+  if (!(await proxySecretMatches(expected, request.headers.get(AGENT_PROXY_SECRET_HEADER)))) {
+    return failure(403, "forbidden", "Use the agent API at /api/agent/v1/ on the Monotes site.");
+  }
+  return null;
+}
+
 export const agentRequest = httpAction(async (ctx, request) => {
+  const refused = await refuseUnlessProxied(request);
+  if (refused) return refused;
   const url = new URL(request.url);
   if (!url.pathname.startsWith(PREFIX)) return failure(404, "not_found", "Unknown endpoint.");
   const path = url.pathname.slice(PREFIX.length).replace(/\/$/, "").split("/");

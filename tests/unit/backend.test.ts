@@ -9,6 +9,7 @@ import {
   enableNote,
   setup,
   signIn,
+  viaProxy,
   type Backend,
 } from "./backend-helpers";
 
@@ -186,10 +187,36 @@ describe("agent access", () => {
   it("rejects missing, malformed and revoked keys", async () => {
     const { t, owner, agent, call } = await connectedNote("text");
     expect((await agentFetch(t, "mna_" + "A".repeat(43))("me")).status).toBe(401);
-    const bad = await t.fetch("/agent/v1/me", { headers: { Authorization: "Bearer nope" } });
+    const bad = await t.fetch("/agent/v1/me", { headers: viaProxy({ Authorization: "Bearer nope" }) });
     expect(bad.status).toBe(401);
     await owner.mutation(api.agents.revokeConnection, { connectionId: agent.connectionId });
     expect((await call("me")).status).toBe(401);
+  });
+
+  it("refuses requests that skip the Monotes proxy before touching the database", async () => {
+    const { t, agent } = await connectedNote("text");
+    const direct = (headers: Record<string, string>) =>
+      t.fetch("/agent/v1/me", { headers: { Authorization: `Bearer ${agent.token}`, ...headers } });
+    const missing = await direct({});
+    expect(missing.status).toBe(403);
+    expect(errorCode(await missing.json())).toBe("forbidden");
+    expect((await direct({ "X-Monotes-Proxy-Secret": "test-proxy-secret-0123456789abcdeX" })).status).toBe(403);
+    expect((await direct({ "X-Monotes-Proxy-Secret": "" })).status).toBe(403);
+    expect(await t.run((ctx) => ctx.db.query("agentRateWindows").collect())).toEqual([]);
+
+    const saved = process.env.MONOTES_AGENT_PROXY_SECRET;
+    try {
+      for (const value of [undefined, "too-short"]) {
+        if (value === undefined) delete process.env.MONOTES_AGENT_PROXY_SECRET;
+        else process.env.MONOTES_AGENT_PROXY_SECRET = value;
+        const unconfigured = await t.fetch("/agent/v1/me", { headers: viaProxy({ Authorization: `Bearer ${agent.token}` }) });
+        expect(unconfigured.status).toBe(503);
+        expect(errorCode(await unconfigured.json())).toBe("unavailable");
+      }
+    } finally {
+      process.env.MONOTES_AGENT_PROXY_SECRET = saved;
+    }
+    expect(await t.run((ctx) => ctx.db.query("agentRateWindows").collect())).toEqual([]);
   });
 
   it("merges a stale non-overlapping edit while the person keeps typing", async () => {
@@ -286,7 +313,7 @@ describe("agent access", () => {
     await owner.mutation(api.agents.setGrant, { noteId: NOTE, connectionId: agent.connectionId, access: "edit" });
     const response = await t.fetch(`/agent/v1/notes/${NOTE}`, {
       method: "PATCH",
-      headers: { Authorization: `Bearer ${agent.token}`, "Content-Type": "application/json" },
+      headers: viaProxy({ Authorization: `Bearer ${agent.token}`, "Content-Type": "application/json" }),
       body: JSON.stringify({ version: "x", requestId: "req-big-000001", edits: [{ type: "append", text: "a".repeat(300 * 1024) }] }),
     });
     expect(response.status).toBe(413);
