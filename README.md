@@ -101,6 +101,10 @@ bun run build
 bun run start
 ```
 
+## Deploy to production
+
+[Deploy Monotes to production](docs/deploy.md) covers the Convex production deployment, Vercel, every environment variable, the Google OAuth client, edge rate limits and a launch checklist. `scripts/deploy-wizard.sh` walks you through the steps that need your accounts.
+
 ## Try signed-in features without Google
 
 ```sh
