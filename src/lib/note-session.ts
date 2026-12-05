@@ -1,5 +1,6 @@
 import { liveQuery } from "dexie";
 import { getNote, saveNote } from "@/lib/local-notes";
+import { requestStoragePersistenceOnce } from "@/lib/storage-persistence";
 import type { LocalRevision, NoteContent } from "@/lib/local-db";
 import {
   clearPendingDraft,
@@ -30,7 +31,12 @@ export const deviceNoteStore: NoteStore = {
     }).subscribe((result) => (result ? onNote(result.note) : onError()));
     return () => subscription.unsubscribe();
   },
-  save: saveNote,
+  async save(draft) {
+    const saved = await saveNote(draft);
+    // The first note with text is the first thing a cleared site would lose.
+    if (saved?.content.trim()) void requestStoragePersistenceOnce();
+    return saved;
+  },
 };
 
 export interface NoteSnapshot {
