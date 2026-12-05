@@ -37,5 +37,5 @@ export function useNoteSearch(searchQuery: string) {
     return [...matches, ...cloudOnly];
   }, [localNotes, listedNotes, cloudNotes, query]);
 
-  return { notes, query, isLoading: localNotes === undefined };
+  return { notes, query, isLoading: (query ? localNotes : listedNotes) === undefined };
 }

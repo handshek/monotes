@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withAccountNotes } from "../../src/hooks/useNoteList";
+import { awaitsAccountList, withAccountNotes } from "../../src/hooks/useNoteList";
 import type { AccountNotes } from "../../src/lib/note-cloud";
 
 const A = "user_a";
@@ -34,5 +34,27 @@ describe("withAccountNotes", () => {
   it("never lists one account's notes in another owner's space", () => {
     expect(withAccountNotes("user_b", local, account(A))).toEqual(local);
     expect(withAccountNotes("local", local, account(A))).toEqual(local);
+  });
+});
+
+describe("awaitsAccountList", () => {
+  const signedIn = { asking: true, online: true };
+
+  it("waits for the account on an empty device rather than reading as empty", () => {
+    expect(awaitsAccountList([], undefined, signedIn)).toBe(true);
+  });
+
+  it("shows this device's notes at once while the account answers", () => {
+    expect(awaitsAccountList(local, undefined, signedIn)).toBe(false);
+  });
+
+  it("stops waiting once the account answers, or when there is none to ask", () => {
+    expect(awaitsAccountList([], account(A), signedIn)).toBe(false);
+    expect(awaitsAccountList([], null, signedIn)).toBe(false);
+    expect(awaitsAccountList([], undefined, { asking: false, online: true })).toBe(false);
+  });
+
+  it("doesn't wait offline, where the account can't answer", () => {
+    expect(awaitsAccountList([], undefined, { asking: true, online: false })).toBe(false);
   });
 });

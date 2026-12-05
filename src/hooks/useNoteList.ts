@@ -31,14 +31,29 @@ export function withAccountNotes(owner: string, local: NoteListEntry[], account:
   return [...local, ...elsewhere].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+/*
+ * Whether the list should wait for the account's notes before it shows
+ * anything. A device with no notes of its own waits, while online, rather than
+ * reading as empty; one with notes shows them at once.
+ */
+export function awaitsAccountList(
+  local: NoteListEntry[] | undefined,
+  account: AccountNotes | undefined,
+  { asking, online }: { asking: boolean; online: boolean },
+) {
+  return asking && online && account === undefined && local?.length === 0;
+}
+
 export function useNoteList() {
   const owner = useCurrentOwner();
   const local = useLiveQuery(async () => (owner ? listOwnerNotes(owner) : undefined), [owner]);
   const { isAuthenticated } = useConvexAuth();
-  const account = useQuery(api.notes.listUserNotes, isAuthenticated && owner && owner !== LOCAL_OWNER ? {} : "skip");
+  const asking = isAuthenticated && !!owner && owner !== LOCAL_OWNER;
+  const account = useQuery(api.notes.listUserNotes, asking ? {} : "skip");
+  const waiting = awaitsAccountList(local, account, { asking, online: local !== undefined && navigator.onLine });
   const notes = useMemo(
-    () => (owner && local ? withAccountNotes(owner, local, account) : undefined),
-    [owner, local, account],
+    () => (owner && local && !waiting ? withAccountNotes(owner, local, account) : undefined),
+    [owner, local, account, waiting],
   );
   return { local, notes };
 }
