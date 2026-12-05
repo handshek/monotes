@@ -35,14 +35,19 @@ async function memoryHarness(): Promise<Harness> {
 
 async function convexHarness(): Promise<Harness> {
   const t = setup();
-  const { as } = await signIn(t);
+  const { as, userId } = await signIn(t);
   const client = (who: typeof t | typeof as) =>
     ({ mutation: who.mutation, query: who.query }) as unknown as Parameters<typeof convexNoteCloud>[0];
   return {
     cloud: convexNoteCloud(client(as)),
     signedOutCloud: () => convexNoteCloud(client(t)),
-    read: async (noteId) => (await as.query(api.notes.getNote, { noteId }))?.content ?? null,
-    remove: async (noteId) => { await as.mutation(api.notes.deleteNote, { noteId }); },
+    read: async (noteId) => {
+      const row = await t.run((ctx) =>
+        ctx.db.query("notes").withIndex("by_user_and_noteId", (q) => q.eq("userId", userId).eq("noteId", noteId)).first(),
+      );
+      return row && !row.deletedAt ? row.content : null;
+    },
+    remove: async (noteId) => { await as.mutation(api.collab.deleteCloudNote, { noteId }); },
     connect: async (noteId, text) => { await enableNote(as, noteId, text); },
   };
 }
@@ -140,16 +145,7 @@ describe.each([
   });
 });
 
-describe("older writers", () => {
-  it("bumps the revision from syncNote and updateNote, so devices notice", async () => {
-    const { as } = await signIn(setup());
-    const write = { noteId: NOTE, content: "old tab", updatedAt: 1 };
-    await as.mutation(api.notes.syncNote, write);
-    await as.mutation(api.notes.syncNote, { ...write, content: "old tab 2" });
-    await as.mutation(api.notes.updateNote, { ...write, content: "old tab 3" });
-    expect(await as.query(api.collab.openInfo, { noteId: NOTE })).toMatchObject({ status: "ok", revision: 3 });
-  });
-
+describe("openInfo", () => {
   it("treats a row from before revisions as revision 0", async () => {
     const t = setup();
     const { as, userId } = await signIn(t);
@@ -161,7 +157,7 @@ describe("older writers", () => {
 
   it("keeps openInfo free of note text", async () => {
     const { as } = await signIn(setup());
-    await as.mutation(api.notes.syncNote, { noteId: NOTE, content: "private", updatedAt: 1 });
+    await as.mutation(api.notes.uploadNote, { noteId: NOTE, content: "private", updatedAt: 1, baseRevision: null });
     expect(JSON.stringify(await as.query(api.collab.openInfo, { noteId: NOTE }))).not.toContain("private");
   });
 });

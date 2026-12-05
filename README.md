@@ -66,6 +66,8 @@ The pairing endpoint (`POST /api/agent/v1/pair`) is public by design: the code i
 
 The agent API lives at `/api/agent/v1` on the Monotes site. Its route forwards to the Convex deployment's HTTP actions. It derives the backend from `NEXT_PUBLIC_CONVEX_URL` (`*.convex.cloud` becomes `*.convex.site`). Set `MONOTES_AGENT_API_ORIGIN` for other deployments. Push the Convex functions in `convex/` before using agent access.
 
+The HTTP actions answer only requests from that route, so the public `*.convex.site` address can't be used to skip edge rate limits. The route sends a shared secret in a header the HTTP actions check before any other work, and never forwards a copy sent by a client. Set the same random value of at least 32 characters as `MONOTES_AGENT_PROXY_SECRET` on the app's host (not as a `NEXT_PUBLIC_` variable) and on the Convex deployment (`npx convex env set --prod MONOTES_AGENT_PROXY_SECRET -- <value>`, or the dashboard). `openssl rand -base64 32` makes a suitable value. Until both have it, the agent API answers 503. A request straight to the backend without the secret gets 403, and so does every request through the route while the two values differ. `scripts/collab-e2e.sh` and `bun run dev:signed-in` set it for their local backends.
+
 ## Run locally
 
 Install Node.js 20.9 or newer and Bun. Use Bun to install the locked dependencies.
@@ -99,6 +101,10 @@ bun run build
 bun run start
 ```
 
+## Deploy to production
+
+[Deploy Monotes to production](docs/deploy.md) covers the Convex production deployment, Vercel, every environment variable, the Google OAuth client, edge rate limits and a launch checklist. `scripts/deploy-wizard.sh` walks you through the steps that need your accounts.
+
 ## Try signed-in features without Google
 
 ```sh
@@ -121,6 +127,8 @@ bun run test:unit
 bun run test:e2e
 bun run typecheck
 ```
+
+GitHub Actions runs the same checks and the browser suite on every pull request and on each push to `master` (`.github/workflows/ci.yml`). Neither job needs a Convex deployment. The browser job builds against an unused local address, because local notes work without a backend.
 
 `bun run lint:sodium` checks the UI against the Sodium design system's rules: its tokens and type roles only, no raw colours or sizes, square corners and one primary action per group.
 
