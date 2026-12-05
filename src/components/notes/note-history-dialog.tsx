@@ -73,8 +73,16 @@ function ActivityComparison({ noteId, item }: { noteId: string; item: Activity }
     item.checkpointId ? { noteId, checkpointId: item.checkpointId } : "skip",
   );
   const after = useQuery(api.collab.versionText, { noteId, version: item.toVersion });
+  // A run of agent edits shares one checkpoint, so the exact text before this
+  // change is rebuilt from history; the checkpoint stands in once it's gone.
+  const exactBefore = useQuery(
+    api.collab.versionText,
+    item.kind === "late_overlap" ? "skip" : { noteId, version: item.fromVersion },
+  );
   if (!item.checkpointId) return null;
-  if (checkpoint === undefined || after === undefined) return <p role="status" className="mt-2 type-body-sm text-text-2">Loading…</p>;
+  if (checkpoint === undefined || after === undefined || exactBefore === undefined) {
+    return <p role="status" className="mt-2 type-body-sm text-text-2">Loading…</p>;
+  }
   if (!checkpoint || !after) return <p className="mt-2 type-body-sm text-text-2">This comparison isn’t available.</p>;
   if (item.kind === "late_overlap") {
     return (
@@ -85,11 +93,12 @@ function ActivityComparison({ noteId, item }: { noteId: string; item: Activity }
       </div>
     );
   }
+  const before = exactBefore?.text ?? checkpoint.text;
   return (
     <div className="mt-2 flex flex-col items-start gap-2">
       <p className="type-body-sm text-text-2">Before compared with right after this change:</p>
-      <LineDiffView before={checkpoint.text} after={after.text} label="Changes made" />
-      <Button size="sm" variant="secondary" onClick={() => copy(checkpoint.text)}>Copy earlier text</Button>
+      <LineDiffView before={before} after={after.text} label="Changes made" />
+      <Button size="sm" variant="secondary" onClick={() => copy(before)}>Copy earlier text</Button>
     </div>
   );
 }
