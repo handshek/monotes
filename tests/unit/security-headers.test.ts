@@ -23,6 +23,17 @@ describe("contentSecurityPolicy", () => {
   });
 });
 
+describe("error monitoring", () => {
+  it("allows reports to the Sentry DSN's host only when one is set", () => {
+    const base = { nonce: "abc", convexUrl: "http://127.0.0.1:3210", dev: false };
+    expect(
+      contentSecurityPolicy({ ...base, sentryDsn: "https://key@o123.ingest.us.sentry.io/456" }),
+    ).toContain("https://tweakcn.com https://o123.ingest.us.sentry.io;");
+    expect(contentSecurityPolicy({ ...base, sentryDsn: "" })).toContain("https://tweakcn.com;");
+    expect(contentSecurityPolicy({ ...base, sentryDsn: "not a url" })).toContain("https://tweakcn.com;");
+  });
+});
+
 describe("createNonce", () => {
   it("returns 16 random bytes in base64, different each time", () => {
     const first = createNonce();

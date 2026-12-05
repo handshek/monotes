@@ -34,6 +34,7 @@ function withContentSecurityPolicy(request: NextRequest) {
   const policy = contentSecurityPolicy({
     nonce,
     convexUrl: process.env.NEXT_PUBLIC_CONVEX_URL!,
+    sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
     dev: process.env.NODE_ENV === "development",
   });
   const headers = new Headers(request.headers);

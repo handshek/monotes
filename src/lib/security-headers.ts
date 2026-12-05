@@ -2,11 +2,23 @@ type PolicyInput = {
   nonce: string;
   /** NEXT_PUBLIC_CONVEX_URL: the browser opens HTTPS and WebSocket connections to it. */
   convexUrl: string;
+  /** NEXT_PUBLIC_SENTRY_DSN, when error monitoring is on: the browser sends error reports to its host. */
+  sentryDsn?: string;
   dev: boolean;
 };
 
+/** The origin a Sentry DSN reports to, or nothing for an empty or malformed DSN. */
+function sentryOrigin(dsn: string | undefined): string[] {
+  if (!dsn) return [];
+  try {
+    return [new URL(dsn).origin];
+  } catch {
+    return [];
+  }
+}
+
 /** The page policy. Scripts need the request's nonce; styles allow inline because React renders style attributes and CodeMirror injects style elements. */
-export function contentSecurityPolicy({ nonce, convexUrl, dev }: PolicyInput): string {
+export function contentSecurityPolicy({ nonce, convexUrl, sentryDsn, dev }: PolicyInput): string {
   const convex = new URL(convexUrl);
   const convexSocket = `${convex.protocol === "https:" ? "wss:" : "ws:"}//${convex.host}`;
   const directives: Record<string, string[]> = {
@@ -16,7 +28,7 @@ export function contentSecurityPolicy({ nonce, convexUrl, dev }: PolicyInput): s
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "https://lh3.googleusercontent.com"],
     "font-src": ["'self'"],
-    "connect-src": ["'self'", convex.origin, convexSocket, "https://tweakcn.com"],
+    "connect-src": ["'self'", convex.origin, convexSocket, "https://tweakcn.com", ...sentryOrigin(sentryDsn)],
     "frame-ancestors": ["'none'"],
     "form-action": ["'self'"],
     "base-uri": ["'self'"],
