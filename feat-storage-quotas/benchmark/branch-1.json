@@ -1,0 +1,36 @@
+{
+  "burst": {
+    "edits": 1000,
+    "gapMs": 1200,
+    "ok": 1000,
+    "ticked": 1000,
+    "totalBytes": 1175034,
+    "written": {
+      "noteSteps": 317366,
+      "noteStepsRows": 1000,
+      "noteCheckpoints": 2923,
+      "noteCheckpointsRows": 12,
+      "noteCheckpointBodies": 612961,
+      "noteCheckpointBodiesRows": 12,
+      "noteActivity": 241784,
+      "noteActivityRows": 1000
+    }
+  },
+  "spread": {
+    "edits": 100,
+    "gapMs": 660000,
+    "ok": 100,
+    "ticked": 100,
+    "totalBytes": 5189935,
+    "written": {
+      "noteSteps": 31856,
+      "noteStepsRows": 100,
+      "noteCheckpoints": 26291,
+      "noteCheckpointsRows": 100,
+      "noteCheckpointBodies": 5107805,
+      "noteCheckpointBodiesRows": 100,
+      "noteActivity": 23983,
+      "noteActivityRows": 100
+    }
+  }
+}
