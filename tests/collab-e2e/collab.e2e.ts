@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { devices, expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -385,6 +385,32 @@ test("a Synced note follows its owner to another device and neither copy loses t
     await expect(page.getByRole("dialog")).toContainText("and more");
   } finally {
     await otherContext.close();
+  }
+});
+
+test("on a phone, the offer to bring in notes written before signing in opens right after it", async ({ browser }, testInfo) => {
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices["iPhone 13"];
+  const phone = await browser.newContext({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  const page = await phone.newPage();
+  try {
+    const id = await createNote(page);
+    await editor(page).fill("written before signing in");
+    await waitForStoredContent(page, id, "written before signing in");
+
+    await page.goto("/signin");
+    await page.getByLabel("Test email").fill(`phone-${Date.now()}@example.test`);
+    await page.getByRole("button", { name: "Test sign in" }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    const offer = page.getByRole("dialog", { name: "Bring in notes from this device?" });
+    await expect(offer).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Sidebar" })).toHaveCount(0);
+    await capture(page, testInfo, "phone-offer-after-sign-in");
+    await offer.getByRole("button", { name: "Bring in" }).click();
+    await expect(offer).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Your Notes", exact: true }).getByRole("link")).toHaveCount(1);
+  } finally {
+    await phone.close();
   }
 });
 
