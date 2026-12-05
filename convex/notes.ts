@@ -1,67 +1,14 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
-import { removeGrantsForNote } from "./lib/history";
-
-// Connected notes accept changes only through versioned collaboration
-// updates. A whole-note write, for example from an older open tab, must
-// never replace that history. The client recognises this message.
-export const COLLABORATIVE_NOTE_ERROR = "note_is_collaborative";
-
-/*
- * Sync a local note to the cloud
- * Creates a new note document in the cloud
- */
-export const syncNote = mutation({
-  args: {
-    noteId: v.string(),
-    content: v.string(),
-    updatedAt: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) {
-      throw new Error("Not authenticated");
-    }
-
-    // Check if note already exists
-    const existing = await ctx.db
-      .query("notes")
-      .withIndex("by_user_and_noteId", (q) =>
-        q.eq("userId", userId).eq("noteId", args.noteId)
-      )
-      .first();
-
-    if (existing?.collab) {
-      throw new Error(COLLABORATIVE_NOTE_ERROR);
-    }
-
-    if (existing) {
-      return await ctx.db.patch(existing._id, {
-        content: args.content,
-        updatedAt: args.updatedAt,
-        revision: (existing.revision ?? 0) + 1,
-        deletedAt: undefined, // Clear soft delete if exists
-      });
-    }
-
-    // Create new note
-    return await ctx.db.insert("notes", {
-      userId,
-      noteId: args.noteId,
-      content: args.content,
-      updatedAt: args.updatedAt,
-      revision: 1,
-    });
-  },
-});
 
 /*
  * Upload an ordinary note, checking it was edited from the latest cloud text.
- * Tabs loaded before this mutation existed still use syncNote; a later
- * release removes it. A null baseRevision means this device has never seen
- * the cloud copy. Only an explicit Sync to cloud may reuse a deleted note;
- * a background upload must never bring one back.
+ * A null baseRevision means this device has never seen the cloud copy. Only
+ * an explicit Sync to cloud may reuse a deleted note; a background upload
+ * must never bring one back. A connected note, even a deleted one, accepts
+ * changes only through collaboration updates, so a whole-note upload never
+ * replaces its history.
  */
 export const uploadNote = mutation({
   args: {
@@ -114,34 +61,6 @@ export const uploadNote = mutation({
       deletedAt: undefined,
     });
     return { status: "ok" as const, revision: revision + 1 };
-  },
-});
-
-/*
- * Get a single note by noteId
- */
-export const getNote = query({
-  args: {
-    noteId: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) {
-      return null;
-    }
-
-    const note = await ctx.db
-      .query("notes")
-      .withIndex("by_user_and_noteId", (q) =>
-        q.eq("userId", userId).eq("noteId", args.noteId)
-      )
-      .first();
-
-    if (!note || note.deletedAt) {
-      return null;
-    }
-
-    return note;
   },
 });
 
@@ -212,75 +131,5 @@ export const searchNotes = query({
       .filter((note) => !note.deletedAt)
       .filter((note) => note.content.toLowerCase().includes(query))
       .sort((a, b) => b.updatedAt - a.updatedAt);
-  },
-});
-
-/*
- * Update an existing note's content
- */
-
-export const updateNote = mutation({
-  args: {
-    noteId: v.string(),
-    content: v.string(),
-    updatedAt: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) {
-      throw new Error("Not authenticated");
-    }
-
-    const note = await ctx.db
-      .query("notes")
-      .withIndex("by_user_and_noteId", (q) =>
-        q.eq("userId", userId).eq("noteId", args.noteId)
-      )
-      .first();
-
-    if (!note) {
-      throw new Error("Note not found");
-    }
-
-    if (note.collab) {
-      throw new Error(COLLABORATIVE_NOTE_ERROR);
-    }
-
-    return await ctx.db.patch(note._id, {
-      content: args.content,
-      updatedAt: args.updatedAt,
-      revision: (note.revision ?? 0) + 1,
-    });
-  },
-});
-
-/*
- * Soft delete a note (sets deletedAt timestamp)
- */
-export const deleteNote = mutation({
-  args: {
-    noteId: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) {
-      throw new Error("Not authenticated");
-    }
-
-    const note = await ctx.db
-      .query("notes")
-      .withIndex("by_user_and_noteId", (q) =>
-        q.eq("userId", userId).eq("noteId", args.noteId)
-      )
-      .first();
-
-    if (!note) {
-      throw new Error("Note not found");
-    }
-
-    await removeGrantsForNote(ctx, note._id);
-    return await ctx.db.patch(note._id, {
-      deletedAt: note.deletedAt ?? Date.now(),
-    });
   },
 });

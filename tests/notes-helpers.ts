@@ -2,6 +2,10 @@ import { expect, type Page, type TestInfo } from "@playwright/test";
 
 export const editor = (page: Page) => page.locator('.cm-content[contenteditable="true"]');
 
+// The editor's Mod-s is Cmd+S on the emulated iPhone, while Playwright's
+// ControlOrMeta follows the host and means Ctrl on Linux.
+export const saveShortcut = (isMobile: boolean) => (isMobile ? "Meta+s" : "ControlOrMeta+s");
+
 // A toast's visible title. Failure toasts are also announced through a separate role="alert" element, so the
 // lookup stays inside the visible stack.
 export const toastTitle = (page: Page, title: string) =>
