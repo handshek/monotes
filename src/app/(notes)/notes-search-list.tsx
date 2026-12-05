@@ -30,7 +30,7 @@ import { Icon, Add, Document, Search } from "@/components/sodium/icon";
 import { toast } from "@/components/sodium/ui/toast";
 import { generateSlug } from "@/lib/ids";
 import { createNewNote } from "@/lib/local-notes";
-import { summarizeNote, UNTITLED_NOTE } from "@/lib/note-summary";
+import { summarizeSearchResult, UNTITLED_NOTE } from "@/lib/note-summary";
 import { formatExactTime, formatRelativeTime } from "@/lib/relative-time";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -145,7 +145,8 @@ export default function NotesSearchList() {
           <>
             <ItemGroup variant="plain">
               {visibleNotes.map((note) => {
-                const { title, preview } = summarizeNote(note.content, 40);
+                const { title, preview, titleMatch, snippet } = summarizeSearchResult(note.content, debouncedQuery, 40);
+                const wordCount = getWordCount(note.content);
                 return (
                   <Item key={note.id} className="items-start py-3">
                     <ItemContent>
@@ -155,24 +156,15 @@ export default function NotesSearchList() {
                           href={`/${note.id}`}
                           data-slot="item-link"
                           data-control=""
-                          className={
-                            isSearching
-                              ? "line-clamp-3 break-words whitespace-pre-wrap after:absolute after:inset-0 after:content-['']"
-                              : "min-w-0 break-words after:absolute after:inset-0 after:content-['']"
-                          }
+                          className="min-w-0 break-words after:absolute after:inset-0 after:content-['']"
                         >
-                          {isSearching ? (
-                            <HighlightedText
-                              content={note.content}
-                              query={debouncedQuery}
-                            />
-                          ) : (
-                            (title ?? UNTITLED_NOTE)
-                          )}
+                          {titleMatch ? <HighlightedText {...titleMatch} /> : (title ?? UNTITLED_NOTE)}
                         </Link>
                       </ItemTitle>
-                      {!isSearching && preview && (
-                        <ItemDescription className="line-clamp-1">{preview}</ItemDescription>
+                      {snippet ? (
+                        <ItemDescription className="line-clamp-2"><HighlightedText {...snippet} /></ItemDescription>
+                      ) : (
+                        preview && <ItemDescription className="line-clamp-1">{preview}</ItemDescription>
                       )}
                     </ItemContent>
                     {note.updatedAt && (
@@ -184,7 +176,7 @@ export default function NotesSearchList() {
                           {formatRelativeTime(note.updatedAt)}
                         </time>
                         {" · "}
-                        {getWordCount(note.content)} words
+                        {wordCount} {wordCount === 1 ? "word" : "words"}
                       </ItemMeta>
                     )}
                   </Item>
