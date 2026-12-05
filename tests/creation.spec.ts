@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { capture, editor, toastTitle } from "./notes-helpers";
+import { capture, editor, markReturning, toastTitle } from "./notes-helpers";
 
 test("the direct new-note route creates exactly one durable note", async ({ page }, testInfo) => {
   await page.goto("/new");
@@ -18,7 +18,8 @@ test("the direct new-note route creates exactly one durable note", async ({ page
 });
 
 for (const entry of ["home", "direct"] as const) {
-  test(`a failed ${entry} note creation reports the failure`, async ({ page }, testInfo) => {
+  test(`a failed ${entry} note creation reports the failure`, async ({ page, context, baseURL }, testInfo) => {
+    if (entry === "home") await markReturning(context, baseURL);
     await page.addInitScript(() => {
       const originalAdd = IDBObjectStore.prototype.add;
       IDBObjectStore.prototype.add = function (value: unknown, key?: IDBValidKey) {

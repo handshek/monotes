@@ -11,9 +11,8 @@ export function ReturningCheck() {
   useEffect(() => {
     if (window.location.pathname !== "/") return;
     void hasStoredNotes().then((hasNotes) => {
-      if (!hasNotes) return;
-      markReturningVisitor();
-      window.location.replace("/");
+      // Without the cookie the server would send this page again, so only reload when it stuck.
+      if (hasNotes && markReturningVisitor()) window.location.replace("/");
     });
   }, []);
   return null;

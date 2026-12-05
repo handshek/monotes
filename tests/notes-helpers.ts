@@ -1,4 +1,4 @@
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { expect, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 
 export const editor = (page: Page) => page.locator('.cm-content[contenteditable="true"]');
 
@@ -7,9 +7,19 @@ export const editor = (page: Page) => page.locator('.cm-content[contenteditable=
 export const toastTitle = (page: Page, title: string) =>
   page.getByRole("region", { name: "Notifications" }).getByText(title, { exact: true });
 
+/* Mark the browser as having used the app, so `/` shows the note list instead of the landing page. */
+export async function markReturning(context: BrowserContext, baseURL: string | undefined) {
+  await context.addCookies([{ name: "monotes-returning", value: "1", url: baseURL ?? "http://127.0.0.1:3107" }]);
+}
+
 export async function createNote(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Create new note", exact: true }).click();
+  // A first visit shows the landing page; later visits show the note list.
+  await page
+    .getByRole("link", { name: "Start a note (no sign-up)", exact: true })
+    .first()
+    .or(page.getByRole("button", { name: "Create new note", exact: true }))
+    .click();
   await expect(page).toHaveURL(/\/[a-zA-Z0-9_-]+$/);
   const welcome = page.getByRole("dialog", { name: "Welcome to Monotes" });
   if (!(await page.evaluate(() => localStorage.getItem("monotes-welcome-dismissed")))) {
