@@ -11,3 +11,12 @@ test("the agents page explains connecting an agent without signing in", async ({
   await expect(page.getByRole("link", { name: "Agent access page" })).toHaveAttribute("href", "/agent-access");
   await capture(page, testInfo, "agents-page");
 });
+
+test("Agent access links to the agents page", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
+  await page.goto("/new");
+  await page.getByRole("button", { name: "Agent access" }).click();
+  const link = page.getByRole("dialog", { name: "Agent access" }).getByRole("link", { name: "How this works" });
+  await expect(link).toHaveAttribute("href", "/agents");
+  await expect(link).toHaveAttribute("target", "_blank");
+});
