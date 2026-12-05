@@ -12,12 +12,16 @@ The wizard opens each dashboard, says what to click, and sets the Convex variabl
 
 ## Know where each variable lives
 
-The Next.js app reads two variables from Vercel. Everything secret lives on the Convex deployment.
+The Next.js app reads its variables from Vercel. Secrets live on the Convex deployment, except the agent proxy secret, which both sides hold.
 
 | Variable | Where | Value |
 | --- | --- | --- |
 | `CONVEX_DEPLOY_KEY` | Vercel, Production only | The Convex production deploy key. The build uses it to push `convex/`. |
 | `NEXT_PUBLIC_CONVEX_URL` | Vercel, Production | `https://<deployment>.convex.cloud`. Public. `npx convex deploy` also sets it during the build. |
+| `MONOTES_SITE_URL` | Vercel, Production | The public address, such as `https://monotes.app`. Social cards, `robots.txt` and the sitemap link to it. When unset on Vercel, the production domain is used. |
+| `MONOTES_AGENT_PROXY_SECRET` | Vercel, Production, and Convex production | The same random value of at least 32 characters on both. The agent API route sends it, and the Convex HTTP actions refuse requests without it, so the public `*.convex.site` address can't skip the edge rate limit. Until both have it, the agent API answers 503. Make one with `openssl rand -base64 32`. Never prefix it with `NEXT_PUBLIC_`. |
+| `NEXT_PUBLIC_SENTRY_DSN` | Vercel, Production, optional | Turns on error reports from the browser, the Next.js server and the agent API route. Next.js inlines it at build time, so redeploy after setting it. The page's Content-Security-Policy allows the DSN's host automatically. |
+| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | Vercel, optional | Sentry's environment name. Defaults to `production`. |
 | `MONOTES_AGENT_API_ORIGIN` | Vercel, optional | The backend origin for the agent API. Set it only when the backend isn't a `*.convex.cloud` deployment, for example a self-hosted Convex. By default the app turns `*.convex.cloud` into `*.convex.site`. |
 | `SITE_URL` | Convex production | The site address, such as `https://monotes.app`. Convex Auth sends people back here after Google sign-in. |
 | `JWT_PRIVATE_KEY`, `JWKS` | Convex production | A signing key pair for sessions. Replacing it signs every user out. |
@@ -67,8 +71,21 @@ Use a separate client for production, so that a change to development settings c
 	```
 
 	The command runs the build with `NEXT_PUBLIC_CONVEX_URL` set to the deployment that `CONVEX_DEPLOY_KEY` names, then pushes `convex/` to that deployment.
-3. Add `CONVEX_DEPLOY_KEY` and `NEXT_PUBLIC_CONVEX_URL` as Production environment variables.
-4. Deploy. If you add a custom domain later, update `SITE_URL` on Convex and the Google client's origin to match.
+3. Add `CONVEX_DEPLOY_KEY`, `NEXT_PUBLIC_CONVEX_URL`, `MONOTES_SITE_URL` and `MONOTES_AGENT_PROXY_SECRET` as Production environment variables, and `NEXT_PUBLIC_SENTRY_DSN` if you use Sentry. Set the proxy secret on Convex too: `npx convex env set MONOTES_AGENT_PROXY_SECRET -- <value>` with the production deploy key exported.
+4. Deploy. If you add a custom domain later, update `SITE_URL` on Convex, `MONOTES_SITE_URL` on Vercel and the Google client's origin to match.
+
+## Run the one-time data steps
+
+A deployment that already holds notes from before account note lists and permanent deletion needs two jobs run once after the first deploy that includes them. Both are safe to run again, and a new deployment doesn't need them.
+
+```sh
+export CONVEX_DEPLOY_KEY='prod:...'
+npx convex run notes:backfillListings
+npx convex run deletion:backfillPurgeDates
+unset CONVEX_DEPLOY_KEY
+```
+
+The first lists each Synced note on its owner's other devices. The second gives notes already in the trash their purge date.
 
 Vercel sends `Strict-Transport-Security: max-age=63072000` on every domain, so the app doesn't set it.
 
@@ -83,16 +100,11 @@ Each agent key is limited to 120 requests a minute in Convex. Nothing limits a f
 
 The Hobby plan allows one rate limit rule per project. On Pro, add a stricter rule for `/api/agent/v1/pair`, such as 20 requests a minute per IP.
 
-The same agent API is also reachable at `https://<deployment>.convex.site/agent/v1/`, which the Vercel rule doesn't cover. Until the HTTP actions require a secret that only the Vercel proxy sends, a client can go around the edge limit that way.
+The same agent API is also reachable at `https://<deployment>.convex.site/agent/v1/`, which the Vercel rule doesn't cover. `MONOTES_AGENT_PROXY_SECRET` closes that route: requests there without the secret get 403.
 
-## Know what preview deployments can't do
+## Set up preview deployments
 
-With only a production deploy key, Vercel preview builds fail, because `npx convex deploy` refuses to run in a Vercel build without a key. You have two choices:
-
-- Turn off preview deployments for the project, and try branches locally with `bun run dev:signed-in`.
-- Generate a **Preview Deploy Key** in the Convex project settings and add it to Vercel for the Preview environment. Each branch then gets its own empty Convex deployment. Set default environment variables for preview deployments in the Convex project settings.
-
-Google sign-in doesn't work on previews either way. Each preview has its own Vercel address and its own `.convex.site` host, while `SITE_URL` holds one address and Google accepts only the redirect URIs you list. Use previews for signed-out checks.
+Each pull request can get a Vercel preview with its own empty Convex backend and test accounts, because Google sign-in can't work on previews. Keep the production deploy key on Vercel's Production environment only, add a **Preview Deploy Key** from the Convex project settings as `CONVEX_DEPLOY_KEY` for Preview, and set the preview defaults listed in [Preview deployments](preview-deployments.md). Without a preview key, preview builds fail, because Convex refuses to deploy production from a preview build.
 
 ## Use another host
 
@@ -111,4 +123,5 @@ Run these checks on the production address after each deploy that touches sign-i
 - [ ] **Changes** restores the text from before the agent's edit.
 - [ ] The same pairing and edit work with Codex.
 - [ ] After **Remove access** on `/agent-access`, the agent's next request is refused.
+- [ ] `curl -s -o /dev/null -w '%{http_code}' https://<deployment>.convex.site/agent/v1/me` prints 403.
 - [ ] Quick repeated requests to `/api/agent/v1/pair` from one address get 429 once they pass the Firewall limit.

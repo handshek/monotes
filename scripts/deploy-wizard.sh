@@ -298,8 +298,8 @@ pause
 
 # ── 5 ─────────────────────────────────────────────────────────────────────
 stage "Convex production variables"
-say "This sets SITE_URL, AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET and, if missing, new"
-say "JWT_PRIVATE_KEY and JWKS signing keys on $CONVEX_PROD_NAME."
+say "This sets SITE_URL, AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET, MONOTES_AGENT_PROXY_SECRET"
+say "and, if missing, new JWT_PRIVATE_KEY and JWKS signing keys on $CONVEX_PROD_NAME."
 if confirm "Set these variables on the production deployment now?"; then
   convex_prod SITE_URL "$SITE_URL"
   convex_prod AUTH_GOOGLE_ID "$AUTH_GOOGLE_ID"
@@ -321,6 +321,15 @@ if confirm "Set these variables on the production deployment now?"; then
   else
     note "Signing keys unchanged."
   fi
+  # The agent API route and the Convex HTTP actions share this secret. Keep an
+  # existing one, so a second run doesn't break a live deployment.
+  AGENT_PROXY_SECRET="$(CONVEX_DEPLOY_KEY="$CONVEX_DEPLOY_KEY" npx --no-install convex env get MONOTES_AGENT_PROXY_SECRET 2>/dev/null || true)"
+  if [[ ${#AGENT_PROXY_SECRET} -lt 32 ]]; then
+    AGENT_PROXY_SECRET="$(openssl rand -base64 32)"
+    convex_prod MONOTES_AGENT_PROXY_SECRET "$AGENT_PROXY_SECRET"
+  else
+    note "MONOTES_AGENT_PROXY_SECRET already set; kept it."
+  fi
 else
   SKIPPED+=("Convex production variables (see docs/deploy.md)")
 fi
@@ -335,16 +344,42 @@ step "Build Command (override): npx convex deploy --cmd 'bun run build'"
 step "Environment Variables, Production only:"
 note "    CONVEX_DEPLOY_KEY = the production deploy key from stage 2"
 note "    NEXT_PUBLIC_CONVEX_URL = $CONVEX_PROD_URL"
+note "    MONOTES_SITE_URL = $SITE_URL"
+note "    MONOTES_AGENT_PROXY_SECRET = the same value as on Convex (the wizard can add it)"
+note "    NEXT_PUBLIC_SENTRY_DSN = your Sentry project's DSN (optional; turns on error reports)"
 step "If the project already exists, set the same values under Settings."
+SENTRY_DSN=""
+if confirm "Do you have a Sentry DSN for error reports?"; then
+  ask SENTRY_DSN "Sentry DSN (https://...):"
+fi
 if command -v vercel >/dev/null 2>&1 && [[ -f .vercel/project.json ]] &&
-  confirm "This folder is linked to a Vercel project. Add both variables with the CLI?"; then
+  confirm "This folder is linked to a Vercel project. Add these variables with the CLI?"; then
   vercel_prod CONVEX_DEPLOY_KEY "$CONVEX_DEPLOY_KEY"
   vercel_prod NEXT_PUBLIC_CONVEX_URL "$CONVEX_PROD_URL"
+  vercel_prod MONOTES_SITE_URL "$SITE_URL"
+  if [[ -n "${AGENT_PROXY_SECRET:-}" ]]; then
+    vercel_prod MONOTES_AGENT_PROXY_SECRET "$AGENT_PROXY_SECRET"
+  else
+    SKIPPED+=("Vercel variable MONOTES_AGENT_PROXY_SECRET (copy it from Convex; the agent API answers 503 until both match)")
+  fi
+  [[ -n "$SENTRY_DSN" ]] && vercel_prod NEXT_PUBLIC_SENTRY_DSN "$SENTRY_DSN"
 fi
-unset CONVEX_DEPLOY_KEY
+unset AGENT_PROXY_SECRET
 step "Deploy, or redeploy so the variables apply, and wait for the build to finish."
 step "If you added a custom domain, make sure it matches $SITE_URL."
 pause "Press Enter once the production deployment is live"
+# One-time data steps for deployments that existed before account note lists
+# and permanent deletion. Both are safe to run again.
+say "Filling in note listings and purge dates for notes saved before this release."
+for job in notes:backfillListings deletion:backfillPurgeDates; do
+  if CONVEX_DEPLOY_KEY="$CONVEX_DEPLOY_KEY" npx --no-install convex run "$job" >/dev/null 2>&1; then
+    printf '  %s✓ ran%s %s\n' "$GREEN" "$RESET" "$job"
+  else
+    SKIPPED+=("Convex job $job (CONVEX_DEPLOY_KEY=... npx convex run $job)")
+    warn "couldn't run $job; run it once by hand"
+  fi
+done
+unset CONVEX_DEPLOY_KEY
 if headers="$(curl -sSI --max-time 15 "$SITE_URL/" 2>/dev/null)"; then
   if grep -qi '^content-security-policy:.*frame-ancestors' <<<"$headers"; then
     printf '  %s✓%s %s answers with its Content-Security-Policy\n' "$GREEN" "$RESET" "$SITE_URL"
