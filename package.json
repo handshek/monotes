@@ -22,6 +22,8 @@
     "@codemirror/language": "^6.11.2",
     "@convex-dev/auth": "^0.0.88",
     "@replit/codemirror-vim": "^6.3.0",
+    "@sentry/browser": "11.23.0",
+    "@sentry/nextjs": "^11",
     "@uiw/codemirror-themes": "^4.25.1",
     "@uiw/react-codemirror": "^4.24.2",
     "ai": "^5.0.0",
