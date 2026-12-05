@@ -699,3 +699,40 @@ test("the agent setup fits a phone screen", async ({ page }, testInfo) => {
   await capture(page, testInfo, "pairing-phone-waiting");
 });
 
+
+test("a deleted Synced note comes back with Undo, and from the account's Trash", async ({ page }, testInfo) => {
+  await signIn(page, "trash");
+  const id = await createNote(page);
+  await editor(page).fill("Garden plan\ntomatoes");
+  await waitForStoredContent(page, id, "Garden plan\ntomatoes");
+  await page.getByRole("button", { name: "Local only" }).click();
+  await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
+  await expect(syncStatus(page)).toHaveText("Synced");
+
+  const notes = page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem");
+  const deleteIt = async () => {
+    const row = notes.filter({ hasText: "Garden plan" });
+    await row.hover();
+    await row.getByRole("button", { name: "Options" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await page.getByRole("alertdialog", { name: "Delete “Garden plan”?" }).getByRole("button", { name: "Delete note" }).click();
+    await expect(notes.filter({ hasText: "Garden plan" })).toHaveCount(0);
+  };
+
+  await deleteIt();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByText("Restored “Garden plan”.")).toBeVisible();
+  await expect(notes.filter({ hasText: "Garden plan" })).toHaveCount(1);
+
+  await deleteIt();
+  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  const trashed = page.getByRole("list", { name: "Deleted notes" }).getByRole("listitem");
+  await expect(trashed).toHaveCount(1);
+  await expect(trashed.first()).toContainText("Garden plan");
+  await expect(trashed.first()).toContainText("Synced");
+  await capture(page, testInfo, "trash-synced-note");
+  await trashed.first().getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Trash is empty")).toBeVisible();
+  await notes.filter({ hasText: "Garden plan" }).click();
+  await expect(editor(page)).toContainText("tomatoes");
+});
