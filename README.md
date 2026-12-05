@@ -24,7 +24,7 @@ In Vim mode, `:w` also saves the current note.
 
 Notes live in IndexedDB in the current browser. Pending drafts use sessionStorage for recovery when you reload the same tab. Browser storage is specific to the browser profile and site address, so notes at `localhost:3000` are separate from notes at `127.0.0.1:3000`. Clearing site data removes local notes.
 
-Once the app has loaded, you can edit and search local notes without a network connection. Starting or reloading the app while offline is not supported.
+You can edit and search local notes without a network connection. After one visit online, Monotes also starts and reloads offline: a service worker keeps the signed-out pages for `/`, `/new` and note addresses, plus the build's static files. Page loads try the network first and use the saved copy only when it fails. The worker never stores pages rendered for a signed-in request, `/api`, sign-in or Convex traffic. It runs in production builds only. When a new version deploys, an open tab shows **Monotes was updated** with a **Reload** button; any reload while online gets the new version. A signed-in account that started offline syncs again after you reload online.
 
 Cloud sync is optional for each note. Sign in with Google, select **Local Only** in the note's status bar, and confirm **Sync to Cloud** to upload it and enable background sync. Signing in does not upload every local note.
 
