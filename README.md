@@ -99,6 +99,28 @@ bun run build
 bun run start
 ```
 
+## Feedback and the agent-setup funnel
+
+The sidebar's **Send feedback** link opens an email prefilled with the app version, the build commit and the browser. It never includes note text or the page address. The address is the `CONTACT_EMAIL` placeholder in `src/config/site.ts`; set it before launch.
+
+To see how many people get an agent working, run the funnel report against a deployment. It reads only tables the app already keeps, so the browser tracks nothing:
+
+```sh
+npx convex run funnel:agentSetupFunnel '{"weeks": 8}'          # development deployment
+npx convex run --prod funnel:agentSetupFunnel '{"weeks": 8}'   # production
+```
+
+`funnel:agentSetupFunnel` is an internal query, so only the Convex CLI or dashboard can run it. It returns one row per UTC week (Monday first, up to 52) plus a `totals` row. Each setup code counts in the week it was created and in every stage it reached:
+
+| Field | Counts setup codes that |
+| --- | --- |
+| `created` | an owner made |
+| `accepted` | an agent redeemed, getting its own connection |
+| `firstRead` | led to that connection reading the note |
+| `firstEdit` | led to that connection editing the note |
+| `usedAfter7Days` | led to that connection being used 7 days or more after it was accepted |
+| `returnPending` | were accepted less than 7 days ago and not yet used again, so the last stage can't be judged yet |
+
 ## Try signed-in features without Google
 
 ```sh
