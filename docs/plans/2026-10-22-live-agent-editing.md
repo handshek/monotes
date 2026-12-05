@@ -121,7 +121,7 @@ The decisive demonstration is a person typing continuously in Vim while an agent
 
 This is a substantial change to synchronization and persistence. Authentication routes and setup UI are the smaller part. A credible schedule requires the first milestone; this plan makes no development-time commitment.
 
-The first complete release is a private beta. No history pruning occurs during that beta, so storage grows with accepted edits. Bound note sizes, batches, catch-up and reconstruction work using results from the spike and enforce those bounds before inviting testers. Retention and compaction are a separate required gate before general availability.
+The first complete release is a private beta. No history pruning occurs during that beta, so storage grows with accepted edits. Bound note sizes, batches, catch-up and reconstruction work using results from the spike and enforce those bounds before inviting testers. Retention and compaction are a separate required gate before general availability. (Retention and compaction were added in December 2026; see `docs/adr/0003-history-retention-and-storage-quota.md`.)
 
 Current authenticated deployment configuration, testing credentials and real-agent connectivity have not been verified. The existing browser tests focus on local notes and do not establish cloud collaboration correctness. Use a separate test deployment for authenticated scenarios; any test-only auth mechanism must be absent from production.
 
@@ -188,7 +188,7 @@ The browser tests cover:
 - Deploying these functions to the project's Convex deployment and serving the agent API from it.
 - Real Claude Code and Codex sessions reaching the API, including sandbox network permissions.
 - Real-device mobile behaviour of the live editor.
-- Retention and compaction, which are still required before broad release.
+- Retention and compaction, which were still required before broad release. Added in December 2026 (ADR 0003).
 
 ### Review follow-up
 
