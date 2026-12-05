@@ -101,7 +101,7 @@ bun run start
 
 ## Report errors
 
-Error reporting is off unless you set a Sentry DSN. Without one, the Sentry SDK isn't loaded and nothing is sent, so development, tests and CI need no setup.
+Error reporting is off unless you set a Sentry DSN. Without one, the build leaves the browser SDK out entirely, the server never loads it and nothing is sent, so development, tests and CI need no setup.
 
 | Variable | When | Purpose |
 | --- | --- | --- |
