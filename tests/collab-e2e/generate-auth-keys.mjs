@@ -1,5 +1,6 @@
-// Prints fresh, throwaway Convex Auth signing keys for the isolated local
-// test backend as two lines: the private key (newlines as spaces) and JWKS.
+// Prints fresh Convex Auth signing keys as two lines: the private key
+// (newlines as spaces) and JWKS. The local test backends get throwaway keys
+// from it, and scripts/deploy-wizard.sh uses it for production.
 import { exportJWK, exportPKCS8, generateKeyPair } from "jose";
 
 const keys = await generateKeyPair("RS256", { extractable: true });
