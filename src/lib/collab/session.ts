@@ -87,11 +87,14 @@ export interface SessionCallbacks {
   onAgentEdit(name: string): void;
   /* The queue could not be merged; its text was kept and the editor must restart. */
   onReset(): void;
+  /* Live editing stopped, on this device or another; the note is ordinary again. */
+  onDisconnected(): void;
 }
 
 export type OpenResult =
   | { kind: "ready"; session: CollabSession; doc: string; version: number; clientId: string }
   | { kind: "deleted" }
+  | { kind: "disconnected" }
   | { kind: "epoch_changed"; epoch: string; text: string }
   | { kind: "unavailable"; reason: "offline" | "signed_out" | "missing" };
 
@@ -144,6 +147,7 @@ export class CollabSession {
   private sendFailures = 0;
   private batchBudget = CLIENT_PUSH_BATCH_BYTES;
   private deletedHandled = false;
+  private disconnectedHandled = false;
   private orphanRetryScheduled = false;
   private retryDelay: number;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -220,6 +224,9 @@ export class CollabSession {
       } else if (snapshot?.status === "deleted") {
         identity.release();
         return { kind: "deleted" };
+      } else if (snapshot?.status === "not_collab") {
+        identity.release();
+        return { kind: "disconnected" };
       } else {
         // Offline: start from the newest state another tab on this device confirmed.
         const best = rows
@@ -334,6 +341,11 @@ export class CollabSession {
     const doc = view.state.doc;
     const prefix = doc.length && !doc.toString().endsWith("\n") ? "\n" : "";
     view.dispatch({ changes: { from: doc.length, insert: prefix + text } });
+  }
+
+  /* The text the server last confirmed to this tab. */
+  confirmedText(): string {
+    return this.confirmed.toString();
   }
 
   currentText(): string | null {
@@ -680,8 +692,10 @@ export class CollabSession {
       case "batch_too_large":
         // Handled where the batch was chosen.
         return;
-      case "missing":
       case "not_collab":
+        this.markDisconnected();
+        return;
+      case "missing":
         this.emit({ connection: "unavailable" });
         return;
       default:
@@ -714,6 +728,13 @@ export class CollabSession {
     this.emit({ connection: "deleted" });
   }
 
+  private markDisconnected() {
+    // Head, pull and push can all report it; the editor converts the note once.
+    if (this.disconnectedHandled || this.disposed) return;
+    this.disconnectedHandled = true;
+    this.callbacks.onDisconnected();
+  }
+
   private onHead(head: HeadResult) {
     if (this.disposed) return;
     switch (head.status) {
@@ -730,6 +751,9 @@ export class CollabSession {
       }
       case "deleted":
         void this.markDeleted();
+        return;
+      case "not_collab":
+        this.markDisconnected();
         return;
       case "signed_out":
         this.emit({ connection: "signed_out" });
@@ -772,6 +796,7 @@ export class CollabSession {
         if (this.disposed || !this.view) return;
         if (result.status !== "ok") {
           if (result.status === "deleted") await this.markDeleted();
+          else if (result.status === "not_collab") this.markDisconnected();
           else if (result.status === "epoch_changed" || result.status === "invalid_base") await this.reset();
           return;
         }

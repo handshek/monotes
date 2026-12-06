@@ -30,7 +30,7 @@ The state of an ordinary note that also has a copy in the person's cloud account
 _Avoid_: Cloud note
 
 **Connected note**:
-A note edited through collaboration, where the server holds the authoritative history and agents may be granted access.
+A note edited through collaboration, where the server holds the authoritative history and agents may be granted access. Stopping live editing ends every agent's access and turns it back into a Synced ordinary note.
 _Avoid_: Collab note, shared note
 
 **Kept text**:

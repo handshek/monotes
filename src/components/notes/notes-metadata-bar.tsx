@@ -39,6 +39,7 @@ interface NotesMetadataBarProps {
     status: SessionStatus | null;
     epoch: string;
     flushForRestore: () => Promise<RestoreReadiness>;
+    stopLiveEditing: () => Promise<void>;
   };
   /* Saves pending typing and returns this device's text, before connecting. */
   prepareConnect?: () => Promise<string>;
@@ -233,6 +234,7 @@ export default function NotesMetadataBar({
           noteId={noteId}
           connected={Boolean(connected)}
           prepareConnect={prepareConnect}
+          stopLiveEditing={connected?.stopLiveEditing}
         />
       )}
       {noteId && connected && (

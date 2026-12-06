@@ -24,6 +24,7 @@ import { noteTitle as titleOf } from "../../../convex/lib/collabCore";
 import { CreateAgentKey } from "./agent-setup";
 import NoteAgents from "./note-agents";
 import PairAgent from "./pair-agent";
+import StopLiveEditing from "./stop-live-editing";
 
 /* Set when a note is connected so the dialog reopens in the collaborative editor. */
 export const REOPEN_KEY = "monotes-reopen-agent-access";
@@ -35,6 +36,8 @@ interface AgentAccessDialogProps {
   connected: boolean;
   /* Saves pending local typing and returns the note's text on this device. */
   prepareConnect?: () => Promise<string>;
+  /* Present for a connected note open in this tab. */
+  stopLiveEditing?: () => Promise<void>;
 }
 
 type Choice = { localText: string; cloudText: string; cloudUpdatedAt: number };
@@ -82,6 +85,9 @@ function ConnectNote({ noteId, prepareConnect }: { noteId: string; prepareConnec
         return;
       case "too_large":
         toast.fail("This note is too large to share with agents.");
+        return;
+      case "busy":
+        toast.fail("Monotes is still clearing this note’s earlier history. Try again in a minute.");
         return;
       case "storage_full":
         toast.fail("Your cloud storage is full, so this note can’t be shared with agents.");
@@ -135,7 +141,15 @@ function ConnectNote({ noteId, prepareConnect }: { noteId: string; prepareConnec
   );
 }
 
-function NoteAccess({ noteId, noteTitle }: { noteId: string; noteTitle: string }) {
+function NoteAccess({
+  noteId,
+  noteTitle,
+  stopLiveEditing,
+}: {
+  noteId: string;
+  noteTitle: string;
+  stopLiveEditing?: () => Promise<void>;
+}) {
   const agents = useQuery(api.agents.noteGrants, { noteId });
   const [setUpName, setSetUpName] = useState<string | null>(null);
   // Open when a setup from this tab is still in progress; stays open until
@@ -203,11 +217,19 @@ function NoteAccess({ noteId, noteTitle }: { noteId: string; noteTitle: string }
           Manage all agents
         </Link>
       </p>
+      {stopLiveEditing && <StopLiveEditing stop={stopLiveEditing} />}
     </div>
   );
 }
 
-export default function AgentAccessDialog({ open, onOpenChange, noteId, connected, prepareConnect }: AgentAccessDialogProps) {
+export default function AgentAccessDialog({
+  open,
+  onOpenChange,
+  noteId,
+  connected,
+  prepareConnect,
+  stopLiveEditing,
+}: AgentAccessDialogProps) {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const goToSignIn = useGoToSignIn();
   const localContent = useLiveQuery(async () => (await getDB().notes.get(noteId))?.content ?? "", [noteId]);
@@ -229,7 +251,7 @@ export default function AgentAccessDialog({ open, onOpenChange, noteId, connecte
               <Button className="self-start" onClick={goToSignIn}>Sign in</Button>
             </div>
           ) : connected ? (
-            <NoteAccess noteId={noteId} noteTitle={noteTitle} />
+            <NoteAccess noteId={noteId} noteTitle={noteTitle} stopLiveEditing={stopLiveEditing} />
           ) : (
             <ConnectNote noteId={noteId} prepareConnect={prepareConnect} />
           )}

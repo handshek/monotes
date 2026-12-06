@@ -1,7 +1,8 @@
 import { getSignedInUserId } from "./lib/auth";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import {
   MAX_CATCHUP_VERSIONS,
   MAX_NOTE_CHARS,
@@ -30,10 +31,13 @@ import {
   checkpointBody,
   connectionNames,
   findOwnedNote,
+  hasHistory,
   insertCheckpoint,
   isCollabNote,
   loadUpdates,
   measureBatch,
+  purgeHistoryBatch,
+  removeGrantsForNote,
   textAtVersion,
 } from "./lib/history";
 import { insertNote, patchNote } from "./lib/noteListing";
@@ -318,6 +322,9 @@ export const enable = mutation({
         text: existing.content,
       };
     }
+    // History from an earlier connection is still being cleared; its
+    // versions would mix with the new connection's.
+    if (existing && (await hasHistory(ctx, existing._id))) return { status: "busy" as const };
     const cloud = existing && !existing.deletedAt
       ? { text: normalizeLineEndings(existing.content), updatedAt: existing.updatedAt }
       : null;
@@ -364,6 +371,56 @@ export const enable = mutation({
     }
     await ctx.db.insert("noteActivity", { note, kind: "enabled", fromVersion: 0, toVersion: 0, createdAt: now });
     return { status: "enabled" as const, epoch, version: 0, text: chosen };
+  },
+});
+
+/*
+ * Stop live editing: every agent grant and pending agent setup for the note
+ * ends, and the note becomes an ordinary Synced note holding the latest
+ * accepted text. Collaboration writes, including an agent's, are refused from
+ * the same transaction on. History is cleared in batches. See docs/adr/0005.
+ */
+export const disconnect = mutation({
+  args: { noteId: v.string(), epoch: v.string() },
+  handler: async (ctx, { noteId, epoch }) => {
+    const userId = await getSignedInUserId(ctx);
+    if (userId === null) return { status: "signed_out" as const };
+    const note = await findOwnedNote(ctx, userId, noteId);
+    if (!note) return { status: "missing" as const };
+    if (note.deletedAt) return { status: "deleted" as const };
+    const ordinary = { content: note.content, updatedAt: note.updatedAt, revision: note.revision ?? 0 };
+    // Already ended, for example from another device: report the ordinary note.
+    if (!isCollabNote(note)) return { status: "disconnected" as const, ...ordinary };
+    if (note.collab.epoch !== epoch) return { status: "epoch_changed" as const };
+    await removeGrantsForNote(ctx, note._id);
+    const pairings = await ctx.db
+      .query("agentPairings")
+      .withIndex("by_user_status_expires", (q) => q.eq("userId", userId).eq("status", "pending"))
+      .filter((q) => q.eq(q.field("note"), note._id))
+      .collect();
+    const now = Date.now();
+    for (const pairing of pairings) await ctx.db.patch(pairing._id, { status: "cancelled", cancelledAt: now });
+    // A new revision, so an ordinary upload from a device that hasn't seen
+    // this text yet is checked against it.
+    const revision = ordinary.revision + 1;
+    await patchNote(ctx, note, { collab: undefined, revision, updatedAt: now });
+    if (await purgeHistoryBatch(ctx, note._id)) {
+      await ctx.scheduler.runAfter(0, internal.collab.purgeEndedHistory, { note: note._id });
+    }
+    return { status: "disconnected" as const, content: note.content, updatedAt: now, revision };
+  },
+});
+
+/* Clear the rest of a disconnected note's history, one batch per run. */
+export const purgeEndedHistory = internalMutation({
+  args: { note: v.id("notes") },
+  handler: async (ctx, { note }) => {
+    const row = await ctx.db.get(note);
+    // A note can't be connected again until its history is gone (see enable).
+    if (row?.collab) return;
+    if (await purgeHistoryBatch(ctx, note)) {
+      await ctx.scheduler.runAfter(0, internal.collab.purgeEndedHistory, { note });
+    }
   },
 });
 

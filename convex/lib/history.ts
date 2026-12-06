@@ -215,3 +215,53 @@ export async function connectionNames(
   }
   return names;
 }
+
+// Rows of one table removed per purge run, so a long history is cleared over
+// several transactions instead of one that exceeds Convex's write limits.
+export const PURGE_BATCH = 200;
+
+/*
+ * Delete up to PURGE_BATCH rows of each history table for a note whose
+ * collaboration ended. Returns whether anything is left.
+ */
+export async function purgeHistoryBatch(ctx: MutationCtx, note: Id<"notes">): Promise<boolean> {
+  let more = false;
+  const steps = await ctx.db
+    .query("noteSteps")
+    .withIndex("by_note_to", (q) => q.eq("note", note))
+    .take(PURGE_BATCH + 1);
+  const checkpoints = await ctx.db
+    .query("noteCheckpoints")
+    .withIndex("by_note", (q) => q.eq("note", note))
+    .take(PURGE_BATCH + 1);
+  const activity = await ctx.db
+    .query("noteActivity")
+    .withIndex("by_note", (q) => q.eq("note", note))
+    .take(PURGE_BATCH + 1);
+  const clients = await ctx.db
+    .query("collabClients")
+    .withIndex("by_note_client", (q) => q.eq("note", note))
+    .take(PURGE_BATCH + 1);
+  for (const rows of [steps, checkpoints, activity, clients]) {
+    if (rows.length > PURGE_BATCH) more = true;
+  }
+  for (const step of steps.slice(0, PURGE_BATCH)) await ctx.db.delete(step._id);
+  for (const checkpoint of checkpoints.slice(0, PURGE_BATCH)) {
+    await ctx.db.delete(checkpoint.body);
+    await ctx.db.delete(checkpoint._id);
+  }
+  for (const entry of activity.slice(0, PURGE_BATCH)) await ctx.db.delete(entry._id);
+  for (const client of clients.slice(0, PURGE_BATCH)) await ctx.db.delete(client._id);
+  return more;
+}
+
+/* Whether a note still holds history from a collaboration that ended. */
+export async function hasHistory(ctx: QueryCtx, note: Id<"notes">): Promise<boolean> {
+  const [step, checkpoint, entry, client] = await Promise.all([
+    ctx.db.query("noteSteps").withIndex("by_note_to", (q) => q.eq("note", note)).first(),
+    ctx.db.query("noteCheckpoints").withIndex("by_note", (q) => q.eq("note", note)).first(),
+    ctx.db.query("noteActivity").withIndex("by_note", (q) => q.eq("note", note)).first(),
+    ctx.db.query("collabClients").withIndex("by_note_client", (q) => q.eq("note", note)).first(),
+  ]);
+  return Boolean(step || checkpoint || entry || client);
+}

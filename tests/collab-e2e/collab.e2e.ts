@@ -520,7 +520,7 @@ test("each owner has a separate space on a device", async ({ page }) => {
 
   await page.getByRole("button", { name: "Sign out" }).click();
   // The open note can also offer Sign in once it leaves the owner's space, so check the sidebar's offer.
-  await expect(page.getByText("Sign in to sync notes to the cloud")).toBeVisible();
+  await expect(page.getByText("Sign in to sync notes across devices", { exact: false })).toBeVisible();
   await page.goto(`/${id}`);
   await expect(page.getByText("Note not found")).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
@@ -529,7 +529,7 @@ test("each owner has a separate space on a device", async ({ page }) => {
   await page.goto(`/${id}`);
   await expect(page.getByText("Note not found")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByText("Sign in to sync notes to the cloud")).toBeVisible();
+  await expect(page.getByText("Sign in to sync notes across devices", { exact: false })).toBeVisible();
 
   await signIn(page, "first", first);
   await page.goto(`/${id}`);
@@ -727,6 +727,70 @@ test("the agent setup fits a phone screen", async ({ page }, testInfo) => {
   await capture(page, testInfo, "pairing-phone-waiting");
 });
 
+
+test("stop live editing keeps typing, refuses late agent edits and turns the note Synced on every device", async ({ page, browser, request }, testInfo) => {
+  const email = await signIn(page, "disconnect");
+  const id = await createNote(page);
+  await editor(page).fill("# Disconnect\n\nfirst line\n");
+  await waitForStoredContent(page, id, "# Disconnect\n\nfirst line\n");
+  const token = await shareWithAgent(page);
+  const agent = agentApi(request, token);
+  const read = await agent.read(id);
+  expect(read.status).toBe(200);
+
+  const otherContext = await browser.newContext();
+  try {
+    await otherContext.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
+    const other = await otherContext.newPage();
+    await signIn(other, "disconnect", email);
+    await other.goto(`/${id}`);
+    await expect(liveEditor(other)).toContainText("first line");
+
+    await appendInVim(page, " typed before stopping");
+    await page.getByRole("button", { name: "Agent access", exact: true }).click();
+    const access = page.getByRole("dialog", { name: "Agent access" });
+    await access.getByRole("button", { name: "Stop live editing" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Stop live editing?" });
+    await expect(confirm).toContainText("Agents lose access to this note at once");
+    await capture(page, testInfo, "stop-live-editing-dialog-1280");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await capture(page, testInfo, "stop-live-editing-dialog-390");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await confirm.getByRole("button", { name: "Stop live editing" }).click();
+
+    // The ordinary editor takes over with the typing, and the note is Synced.
+    await expect(liveEditor(page)).toHaveCount(0);
+    await expect(editor(page)).toContainText("first line typed before stopping");
+    await expect(syncStatus(page)).toHaveText("Synced");
+    await expect(sharingStatus(page)).toHaveCount(0);
+    await capture(page, testInfo, "stop-live-editing-done-1280");
+
+    // A late agent edit, made with a version read while connected, is refused.
+    const late = await agent.edit(id, {
+      version: read.json.note.version,
+      requestId: `late-${Date.now()}`,
+      edits: [{ type: "append", text: "\nagent was here" }],
+    });
+    expect(late.status).toBe(404);
+    expect((await agent.read(id)).status).toBe(404);
+
+    // The other device switches to the ordinary editor and keeps the text.
+    await expect(other.getByText("Live editing was stopped on another device")).toBeVisible({ timeout: 15_000 });
+    await expect(liveEditor(other)).toHaveCount(0);
+    await expect(editor(other)).toContainText("first line typed before stopping");
+    await expect(syncStatus(other)).toHaveText("Synced");
+    await capture(other, testInfo, "stop-live-editing-other-device-1280");
+
+    // Ordinary sync carries later typing, and nothing brings the agent back.
+    await appendInVim(page, " and after");
+    await other.reload();
+    await expect(editor(other)).toContainText("typed before stopping and after", { timeout: 15_000 });
+    await expect(liveEditor(other)).toHaveCount(0);
+    expect((await readStoredNote(page, id))?.cloudStatus).toBe("synced");
+  } finally {
+    await otherContext.close();
+  }
+});
 
 test("stop syncing keeps the note here as Local only, and another device keeps its copy as Local only", async ({ page, browser }, testInfo) => {
   const email = await signIn(page, "stop");
