@@ -47,7 +47,7 @@ test("deleting a Local only note names it and takes its Kept text with it", asyn
   expect(await keptTextFor(page, id)).toBe(1);
 
   await openSidebar(page, isMobile);
-  await page.getByRole("button", { name: "Options", exact: true }).click();
+  await page.getByRole("button", { name: "Options for Groceries for Sunday", exact: true }).click();
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
   const confirmation = page.getByRole("alertdialog", { name: "Delete “Groceries for Sunday”?" });
   await expect(confirmation).toBeVisible();

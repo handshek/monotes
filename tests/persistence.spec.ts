@@ -112,7 +112,7 @@ test("an older session draft cannot resurrect a note deleted in another tab", as
   await otherTab.goto(`/${id}`);
   await expect(editor(otherTab)).toHaveText("Delete this shared note.");
   await openSidebar(otherTab, isMobile);
-  await otherTab.getByRole("button", { name: "Options", exact: true }).click();
+  await otherTab.getByRole("button", { name: "Options for Delete this shared note.", exact: true }).click();
   await otherTab.getByRole("menuitem", { name: "Delete", exact: true }).click();
   await otherTab.getByRole("button", { name: "Delete note", exact: true }).click();
   await expect.poll(() => readStoredNote(otherTab, id)).toBeNull();
