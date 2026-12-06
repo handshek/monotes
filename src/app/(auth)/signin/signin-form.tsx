@@ -2,6 +2,7 @@
 
 import type React from "react";
 import { useState } from "react";
+import Link from "next/link";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { cn } from "@/lib/sodium/utils";
 import { Button } from "@/components/sodium/ui/button";
@@ -32,15 +33,16 @@ function GoogleMark() {
 
 export function SigninForm({
   className,
+  redirectTo,
   ...props
-}: React.ComponentProps<"div">) {
+}: React.ComponentProps<"div"> & { redirectTo?: string }) {
   const { signIn } = useAuthActions();
   const [isLoading, setIsLoading] = useState(false);
 
   const handleSignIn = async () => {
     setIsLoading(true);
     try {
-      await signIn("google");
+      await signIn("google", redirectTo ? { redirectTo } : undefined);
     } catch (error) {
       console.error(error);
       toast.fail("Failed to sign in with Google. Please try again.");
@@ -58,7 +60,8 @@ export function SigninForm({
         </FrameHeader>
         <FrameBody className="gap-4">
           <FrameDescription>
-            Sign in to sync your notes across devices.
+            Sign in to sync your notes across devices and connect coding
+            agents like Claude Code, Codex and Cursor to the notes you choose.
           </FrameDescription>
           <Button className="w-full" onClick={handleSignIn} pending={isLoading}>
             <GoogleMark />
@@ -66,13 +69,13 @@ export function SigninForm({
           </Button>
           <p className="type-caption text-text-2 text-balance">
             By clicking continue, you agree to our{" "}
-            <a href="#" className="text-text-1 underline underline-offset-2">
-              Terms of Service
-            </a>{" "}
+            <Link href="/terms" className="text-text-1 underline underline-offset-2">
+              Terms of service
+            </Link>{" "}
             and{" "}
-            <a href="#" className="text-text-1 underline underline-offset-2">
-              Privacy Policy
-            </a>
+            <Link href="/privacy" className="text-text-1 underline underline-offset-2">
+              Privacy policy
+            </Link>
             .
           </p>
         </FrameBody>

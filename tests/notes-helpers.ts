@@ -1,21 +1,34 @@
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { expect, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 
 export const editor = (page: Page) => page.locator('.cm-content[contenteditable="true"]');
+
+// The editor's Mod-s is Cmd+S on the emulated iPhone, while Playwright's
+// ControlOrMeta follows the host and means Ctrl on Linux.
+export const saveShortcut = (isMobile: boolean) => (isMobile ? "Meta+s" : "ControlOrMeta+s");
 
 // A toast's visible title. Failure toasts are also announced through a separate role="alert" element, so the
 // lookup stays inside the visible stack.
 export const toastTitle = (page: Page, title: string) =>
   page.getByRole("region", { name: "Notifications" }).getByText(title, { exact: true });
 
+/* Mark the browser as having used the app, so `/` shows the note list instead of the landing page. */
+export async function markReturning(context: BrowserContext, baseURL: string | undefined) {
+  await context.addCookies([{ name: "monotes-returning", value: "1", url: baseURL ?? "http://127.0.0.1:3107" }]);
+}
+
 export async function createNote(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Create new note", exact: true }).click();
+  // A first visit shows the landing page; later visits show the note list.
+  await page
+    .getByRole("link", { name: "Start a note (no sign-up)", exact: true })
+    .first()
+    .or(page.getByRole("button", { name: "Create new note", exact: true }))
+    .click();
   await expect(page).toHaveURL(/\/[a-zA-Z0-9_-]+$/);
   const welcome = page.getByRole("dialog", { name: "Welcome to Monotes" });
   if (!(await page.evaluate(() => localStorage.getItem("monotes-welcome-dismissed")))) {
     await expect(welcome).toBeVisible();
-    await welcome.getByRole("checkbox", { name: "Do not show again" }).check();
-    await welcome.getByRole("button", { name: "Okay", exact: true }).click();
+    await welcome.getByRole("button", { name: "Start writing", exact: true }).click();
   }
   await expect(editor(page)).toBeVisible();
   return new URL(page.url()).pathname.slice(1);

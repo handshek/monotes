@@ -145,9 +145,11 @@ Every error response is `{"error": {"code": "...", "message": "..."}}`.
 | `422 not_found_in_note` | `old` isn't in the note at that version. Re-read and copy the passage exactly. |
 | `422 overlapping_edits` | Two edits touch the same text, or there is more than one append. Combine them into one edit. |
 | `403 read_only` | You may read this note but not edit it. Tell the person; they can change access under **Agent access**. |
+| `403 storage_full` | The person's Monotes storage is full, so edits that make the note longer are refused. Tell the person. Edits that shorten the note still work. |
 | `404 not_found` | The note isn't shared with you, or no longer exists. Ask the person to give your agent access to it under **Agent access**. |
 | `401 unauthorized` | Your access was removed, or the file is wrong. Ask the person to connect you again from the note's **Agent access**. |
 | `413` | The request or the resulting note is too large. Split the work into smaller edits. |
 | `429 rate_limited` | Wait the number of seconds in the `Retry-After` header, then retry. |
+| `403 forbidden`, `503 unavailable` | The Monotes site's agent API isn't set up correctly. Don't retry; tell the person, who runs or administers the site. |
 
 Human edits reach you only when you read the note again; Monotes doesn't notify you of them. `GET /api/agent/v1/me` (the example under **Your access**) shows which agent your access belongs to and how many notes it can use.
