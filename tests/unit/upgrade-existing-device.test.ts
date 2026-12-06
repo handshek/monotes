@@ -44,6 +44,11 @@ describe("an existing device opens the new release", () => {
       { id: "unbacked", content: "unbacked text", updatedAt: 100, cloudStatus: "synced" },
       { id: "plain", content: "local text", updatedAt: 100, cloudStatus: "local" },
     ]);
+    // Kept text for a note on the device, and for one deleted before deletion took its Kept text too.
+    await old.table("recoveries").bulkAdd([
+      { noteId: "plain", text: "kept for plain", reason: "unmerged", createdAt: 1 },
+      { noteId: "deleted_long_ago", text: "left behind", reason: "unmerged", createdAt: 1 },
+    ]);
     const originals = new Map((await old.table("notes").toArray()).map((n) => [n.id, n.content]));
 
     // An old tab stays open while the new release opens in another.
@@ -57,9 +62,11 @@ describe("an existing device opens the new release", () => {
       .catch((error: Error) => `failed: ${error.name}`);
     expect(oldWrite).toBe("saved");
     expect((await db.notes.get("from_old_tab"))?.owner).toBeUndefined();
+    expect((await db.recoveries.toArray()).map((r) => r.text)).toEqual(["kept for plain"]);
 
     // A confirmed sign-in; the account's cloud holds these notes.
-    await confirmSignIn(A, { listNoteIds: async () => ["newer_here", "newer_there", "ai", "connected"] });
+    const held = ["newer_here", "newer_there", "ai", "connected"];
+    await confirmSignIn(A, { listNotes: async () => held.map((noteId) => ({ noteId, head: "", words: 0, updatedAt: 1 })) });
     const owners = Object.fromEntries((await db.notes.toArray()).map((n) => [n.id, n.owner]));
     // The old tab's note is adopted on sign-in, and claimed if the cloud has it.
     expect(owners).toMatchObject({ newer_here: A, newer_there: A, ai: A, connected: A, unbacked: LOCAL_OWNER, plain: LOCAL_OWNER, from_old_tab: LOCAL_OWNER });
@@ -99,16 +106,14 @@ describe("the new upload against a cloud row from before revisions", () => {
   it("never overwrites it blind: first contact conflicts, then the upload lands on revision 0", async () => {
     const t = setup();
     const { userId, as } = await signIn(t);
-    await t.run((ctx) => ctx.db.insert("notes", { userId, noteId: "n", content: "cloud text", updatedAt: 150 }));
+    await t.run((ctx) => ctx.db.insert("notes", { userId, noteId: "Note000001", content: "cloud text", updatedAt: 150 }));
 
-    const first = await as.mutation(api.notes.uploadNote, { noteId: "n", content: "device text", updatedAt: 200, baseRevision: null });
-    const second = await as.mutation(api.notes.uploadNote, { noteId: "n", content: "device text", updatedAt: 200, baseRevision: 0 });
-    // A tab still running the previous release saves through the old mutation.
-    await as.mutation(api.notes.syncNote, { noteId: "n", content: "old tab text", updatedAt: 250 });
+    const first = await as.mutation(api.notes.uploadNote, { noteId: "Note000001", content: "device text", updatedAt: 200, baseRevision: null });
+    const second = await as.mutation(api.notes.uploadNote, { noteId: "Note000001", content: "device text", updatedAt: 200, baseRevision: 0 });
     const row = await t.run((ctx) => ctx.db.query("notes").first());
 
     expect(first).toMatchObject({ status: "conflict", cloud: { content: "cloud text", revision: 0 } });
     expect(second).toEqual({ status: "ok", revision: 1 });
-    expect(row?.revision).toBe(2);
+    expect(row).toMatchObject({ content: "device text", revision: 1 });
   });
 });
