@@ -15,6 +15,8 @@ export const checkpointReason = v.union(
   v.literal("before_restore"),
   v.literal("unchosen_copy"),
   v.literal("late_overlap_draft"),
+  // A periodic checkpoint kept by retention as its day's saved version.
+  v.literal("daily"),
 );
 
 export const grantAccess = v.union(v.literal("read"), v.literal("edit"));
@@ -93,7 +95,11 @@ const schema = defineSchema({
     createdAt: v.number(),
   })
     .index("by_note_kind_version", ["note", "kind", "version"])
-    .index("by_note", ["note"]),
+    .index("by_note", ["note"])
+    // Retention: the newest base checkpoint before a cutoff, and the notes
+    // whose checkpoints just aged out.
+    .index("by_note_kind_created", ["note", "kind", "createdAt"])
+    .index("by_created", ["createdAt"]),
   // Checkpoint text lives apart from its metadata so listing checkpoints
   // never reads every stored copy of the note.
   noteCheckpointBodies: defineTable({ text: v.string() }),
@@ -184,6 +190,12 @@ const schema = defineSchema({
     checkpointId: v.optional(v.id("noteCheckpoints")),
     createdAt: v.number(),
   }).index("by_note", ["note"]),
+  // Cloud storage counted against each account's quota (lib/usage.ts).
+  accountUsage: defineTable({
+    userId: v.id("users"),
+    notes: v.number(),
+    chars: v.number(),
+  }).index("by_user", ["userId"]),
   agentRateWindows: defineTable({
     connectionId: v.id("agentConnections"),
     windowStart: v.number(),

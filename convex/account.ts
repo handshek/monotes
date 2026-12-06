@@ -4,6 +4,7 @@ import { internalMutation, mutation, type MutationCtx } from "./_generated/serve
 import { internal } from "./_generated/api";
 import { getSignedInUserId } from "./lib/auth";
 import { Budget, eraseAll, eraseHistory } from "./deletion";
+import { deleteStorageCount } from "./lib/usage";
 
 /* What a person without an email address types to confirm deleting their account. */
 export const DELETE_ACCOUNT_PHRASE = "delete my account";
@@ -68,7 +69,7 @@ export const deleteAccount = mutation({
  * itself is gone: every note with its listing, history, saved versions and
  * activity (tombstones and Trash included), agent connections with their
  * grants, request receipts and rate windows, setup codes, sign-in methods,
- * and sessions with their refresh tokens.
+ * sessions with their refresh tokens, and its storage count.
  */
 export const eraseAccount = internalMutation({
   args: { userId: v.id("users") },
@@ -134,6 +135,7 @@ export const eraseAccount = internalMutation({
         },
       ));
     if (done) {
+      await deleteStorageCount(ctx, userId);
       await ctx.db.delete(userId);
     } else {
       await ctx.scheduler.runAfter(0, internal.account.eraseAccount, { userId });

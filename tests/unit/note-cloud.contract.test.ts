@@ -3,6 +3,8 @@ import { api, internal } from "../../convex/_generated/api";
 import { convexNoteCloud, type NoteCloud } from "../../src/lib/note-cloud";
 import { enableNote, setup, signIn, TestClient, type Owner } from "./backend-helpers";
 import { MemoryCloud } from "./memory-cloud";
+import { MAX_NOTE_CHARS } from "../../convex/lib/collabCore";
+import { MAX_ACCOUNT_CHARS } from "../../convex/lib/usage";
 
 const NOTE = "Note000001";
 const note = (content: string, updatedAt = 1) => ({ id: NOTE, content, updatedAt });
@@ -14,6 +16,8 @@ interface Harness {
   read(noteId: string): Promise<string | null>;
   remove(noteId: string): Promise<void>;
   connect(noteId: string, text: string): Promise<void>;
+  /* Bring the account to its storage quota. */
+  fillStorage(): Promise<void>;
 }
 
 async function memoryHarness(): Promise<Harness> {
@@ -30,6 +34,7 @@ async function memoryHarness(): Promise<Harness> {
     connect: async (noteId, text) => {
       cloud.rows.set(noteId, { content: text, updatedAt: 1, revision: 0, connected: true });
     },
+    fillStorage: async () => { cloud.storageFull = true; },
   };
 }
 
@@ -49,6 +54,14 @@ async function convexHarness(): Promise<Harness> {
     },
     remove: async (noteId) => { await as.mutation(api.collab.deleteCloudNote, { noteId }); },
     connect: async (noteId, text) => { await enableNote(as, noteId, text); },
+    fillStorage: async () => {
+      // Count the account's notes first, then top its characters up to the quota.
+      await as.mutation(api.notes.uploadNote, { noteId: "Fill000001", content: "x", updatedAt: 1, baseRevision: null });
+      await t.run(async (ctx) => {
+        const usage = await ctx.db.query("accountUsage").withIndex("by_user", (q) => q.eq("userId", userId)).unique();
+        await ctx.db.patch(usage!._id, { chars: MAX_ACCOUNT_CHARS });
+      });
+    },
   };
 }
 
@@ -113,6 +126,37 @@ describe.each([
     const { cloud, connect } = await harness();
     await connect(NOTE, "shared");
     expect(await cloud.upload(note("whole note"), background)).toEqual({ status: "connected" });
+  });
+
+  it("refuses a note over the connected-note length limit, new or existing, without writing", async () => {
+    const { cloud, read } = await harness();
+    const tooLong = "a".repeat(MAX_NOTE_CHARS + 1);
+    expect(await cloud.upload(note(tooLong), background)).toEqual({ status: "too_large" });
+    expect(await read(NOTE)).toBeNull();
+    await cloud.upload(note("first"), background);
+    expect(await cloud.upload(note(tooLong), { baseRevision: 1 })).toEqual({ status: "too_large" });
+    expect(await read(NOTE)).toBe("first");
+    const longest = "a".repeat(MAX_NOTE_CHARS);
+    expect(await cloud.upload(note(longest), { baseRevision: 1 })).toEqual({ status: "ok", revision: 2 });
+  });
+
+  it("refuses a note id that no device would generate", async () => {
+    const { cloud, read } = await harness();
+    for (const id of ["short", "Note00000001", "Note/00001", ""]) {
+      expect(await cloud.upload({ id, content: "text", updatedAt: 1 }, background)).toEqual({ status: "invalid" });
+      expect(await read(id)).toBeNull();
+    }
+  });
+
+  it("refuses an upload that would grow a full account, but accepts one that shrinks a note", async () => {
+    const { cloud, read, fillStorage } = await harness();
+    await cloud.upload(note("first draft"), background);
+    await fillStorage();
+    expect(await cloud.upload({ id: "Note000002", content: "new", updatedAt: 1 }, background)).toEqual({ status: "storage_full" });
+    expect(await read("Note000002")).toBeNull();
+    expect(await cloud.upload(note("first draft, longer"), { baseRevision: 1 })).toEqual({ status: "storage_full" });
+    expect(await cloud.upload(note("first"), { baseRevision: 1 })).toEqual({ status: "ok", revision: 2 });
+    expect(await read(NOTE)).toBe("first");
   });
 
   it("reports a signed-out session", async () => {

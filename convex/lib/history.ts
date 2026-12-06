@@ -16,6 +16,7 @@ import {
   type SubmittedUpdate,
 } from "./collabCore";
 import { patchNote } from "./noteListing";
+import { recordStorage } from "./usage";
 
 export type CollabNote = Doc<"notes"> & { collab: NonNullable<Doc<"notes">["collab"]> };
 
@@ -33,6 +34,12 @@ export async function findOwnedNote(ctx: QueryCtx, userId: Id<"users">, noteId: 
 export class HistoryError extends Error {}
 /* Thrown when serving a request would read more history than one transaction allows. */
 export class HistoryLimitError extends HistoryError {}
+/*
+ * Thrown when the requested range starts before the oldest stored update:
+ * retention removed it. Like a range too large to read, the caller's base
+ * is too old, and it starts again from the current text.
+ */
+export class HistoryCompactedError extends HistoryLimitError {}
 
 const ROW_OVERHEAD_BYTES = 128;
 
@@ -91,6 +98,11 @@ export async function loadUpdates(
     if (batch.toVersion >= upToVersion) break;
   }
   if (updates.length !== upToVersion - afterVersion) {
+    // Retention removes the oldest batches first, so stored history is
+    // always a contiguous run ending at the current version.
+    if (updates.length === 0 || updates[0].version > afterVersion + 1) {
+      throw new HistoryCompactedError("History before this version was removed");
+    }
     throw new HistoryError("Stored history is incomplete");
   }
   return updates;
@@ -122,7 +134,8 @@ export async function textAtVersion(ctx: QueryCtx, note: CollabNote, version: nu
     )
     .order("desc")
     .first();
-  if (!checkpoint) throw new HistoryError("No checkpoint covers this version");
+  // Connecting saves a checkpoint at version 0, so only retention leaves a gap.
+  if (!checkpoint) throw new HistoryCompactedError("No checkpoint covers this version");
   const updates = await loadUpdates(ctx, note._id, checkpoint.version, version);
   const text = replay(toText(await checkpointBody(ctx, checkpoint)), checkpoint.version, updates, version);
   if (!text) throw new HistoryError("Stored history is inconsistent");
@@ -161,6 +174,7 @@ export async function appendBatch(
     createdAt: now,
   });
   const content = text.toString();
+  await recordStorage(ctx, note.userId, { notes: 0, chars: content.length - note.content.length });
   await patchNote(ctx, note, {
     content,
     updatedAt: now,
