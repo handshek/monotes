@@ -152,6 +152,18 @@ bun run typecheck
 
 GitHub Actions runs the same checks and the browser suite on every pull request and on each push to `master` (`.github/workflows/ci.yml`). Neither job needs a Convex deployment. The browser job builds against an unused local address, because local notes work without a backend.
 
+Run both CI jobs on Linux in Docker before pushing. Some failures, such as WebKit's download names, only show on Linux.
+
+```sh
+scripts/ci-local.sh                                 # both jobs, as CI runs them
+scripts/ci-local.sh checks                          # lint, Sodium lint, typecheck and unit tests
+scripts/ci-local.sh e2e --repeat-each=3 --retries=0 # browser tests, hunting flaky ones
+```
+
+The script uses the Playwright image for the version in `bun.lock`, with the Node and Bun versions from `ci.yml`, and 4 CPUs like GitHub's runners. It tests a copy of the working tree, including uncommitted files, and needs a running Docker (with OrbStack, `orb start`). The browser report is `.audit/ci-local/e2e/html/index.html`.
+
+Unit tests that schedule Convex functions must fake `setTimeout` (`vi.useFakeTimers({ toFake: ["setTimeout"] })`). convex-test runs scheduled work on a real timer, which would fire after the test ends and fail a later one, so `tests/unit/scheduled-functions-guard.ts` fails the test that schedules instead.
+
 `bun run lint:sodium` checks the UI against the Sodium design system's rules: its tokens and type roles only, no raw colours or sizes, square corners and one primary action per group.
 
 `bun run test:unit` runs the collaboration protocol, Convex backend, agent pairing, browser session and agent proxy tests without a deployment. It also runs the skill's connect command against a throwaway local server, to check the saved access file's permissions and that an existing file is never replaced.
