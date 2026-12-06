@@ -26,7 +26,9 @@ export default function TermsPage() {
         </p>
         <p>These limits apply today:</p>
         <LegalList>
-          <li>A Connected note can hold up to 200,000 characters.</li>
+          <li>A Synced or Connected note can hold up to 200,000 characters.</li>
+          <li>An account can store up to 1,000 notes and 10 million characters of note text in the cloud.</li>
+          <li>A Connected note&rsquo;s full change history is kept for 30 days.</li>
           <li>An account can connect up to 20 agents.</li>
           <li>Each agent key can make up to 120 requests a minute.</li>
           <li>
@@ -34,7 +36,7 @@ export default function TermsPage() {
             expires after 10 minutes.
           </li>
         </LegalList>
-        <p>We may change these limits or add new ones, such as storage limits, during the beta.</p>
+        <p>We may change these limits or add new ones, during the beta.</p>
       </LegalSection>
 
       <LegalSection id="account" title="Your account">
@@ -79,7 +81,7 @@ export default function TermsPage() {
 
       <LegalSection id="ending" title="Ending your use">
         <p>
-          You can stop using Monotes at any time. To delete your account, email <Fact name="contactEmail" />.
+          You can stop using Monotes at any time. To delete your account, open Settings, then Account, then Delete my account.
           If we end the beta or shut Monotes down, we&rsquo;ll tell signed-in users in advance so they can copy
           their notes.
         </p>

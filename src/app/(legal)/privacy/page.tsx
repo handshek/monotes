@@ -25,9 +25,7 @@ export default function PrivacyPage() {
           </li>
           <li>An agent can reach only the notes you grant it, each one separately.</li>
           <li>We use cookies only to keep you signed in. There is no analytics, advertising or tracking.</li>
-          <li>
-            To delete your account and cloud data, email <Fact name="contactEmail" />.
-          </li>
+          <li>You can delete your account and its cloud data yourself, in Settings.</li>
         </LegalList>
       </LegalSection>
 
@@ -163,18 +161,19 @@ export default function PrivacyPage() {
           <li>Data on your device stays until you delete it or clear the site&rsquo;s data.</li>
           <li>A Synced note stays while it is in your account.</li>
           <li>
-            During the current beta, a Connected note&rsquo;s change history and saved versions are kept
-            without limit. We may start removing older history. If we do, we&rsquo;ll update this policy first.
+            A Connected note keeps its full change history and saved versions for 30 days. After that, older
+            changes are removed, and older saved versions are thinned to one a day and removed after a year.
           </li>
           <li>
-            Deleting a Synced or Connected note removes it from your devices and your note list, but its text
-            and history may stay on our servers. To have it erased, email us.
+            Deleting a Synced or Connected note moves it to Trash for 30 days. After that we erase its text,
+            history and saved versions, and keep only a record, with no text, that the note was deleted.
           </li>
+          <li>Records of agent edit requests are removed after a day.</li>
           <li>
             Removing an agent ends its access at once, but we keep its record (its name, key hash and dates)
             and the records of its setup codes. They are deleted with your account.
           </li>
-          <li>Your account details stay until you ask us to delete your account.</li>
+          <li>Your account details stay until you delete your account.</li>
         </LegalList>
       </LegalSection>
 
@@ -184,10 +183,11 @@ export default function PrivacyPage() {
           store about your account, email <Fact name="contactEmail" />.
         </p>
         <p>
-          To delete your account, email <Fact name="contactEmail" /> from the address you sign in with. We
-          will delete your account details, your Synced and Connected notes with their history and saved
-          versions, and your agents with their access and setup codes, then confirm when it is done. This doesn&rsquo;t touch notes stored on your
-          devices. To remove those, clear the site&rsquo;s data in your browser.
+          To delete your account, open Settings, then Account, then Delete my account. Within minutes we
+          delete your account details, your Synced and Connected notes (including those in Trash) with their
+          history and saved versions, and your agents with their access and setup codes. You choose whether
+          this device removes its copies of your notes or keeps them. To remove notes from your other
+          devices, clear the site&rsquo;s data in each browser.
         </p>
       </LegalSection>
 
