@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { noteTitle, summarizeNote, UNTITLED_NOTE } from "../../src/lib/note-summary";
+import { findMatch, noteTitle, searchSnippet, summarizeNote, summarizeSearchResult, UNTITLED_NOTE } from "../../src/lib/note-summary";
 import { formatRelativeTime } from "../../src/lib/relative-time";
 
 describe("summarizeNote", () => {
@@ -56,5 +56,59 @@ describe("formatRelativeTime", () => {
   it("falls back to a date, with the year only when it differs", () => {
     expect(formatRelativeTime(new Date(2026, 8, 3).getTime(), now)).toBe("Sep 3");
     expect(formatRelativeTime(new Date(2025, 11, 31).getTime(), now)).toBe("Dec 31, 2025");
+  });
+});
+
+describe("searchSnippet", () => {
+  it("finds the first match in any case and keeps the text's own case", () => {
+    expect(findMatch("Morning Atlas", "  atlas ")).toEqual({ before: "Morning ", match: "Atlas", after: "" });
+    expect(findMatch("Morning atlas", "copper")).toBeNull();
+    expect(findMatch("Morning atlas", "   ")).toBeNull();
+  });
+
+  it("shows the matching line after the title without its Markdown", () => {
+    expect(searchSnippet("# Groceries\n- oat milk\n- eggs", "MILK")).toEqual({ before: "oat ", match: "milk", after: "" });
+  });
+
+  it("finds nothing in a note without the query", () => {
+    expect(searchSnippet("Groceries\n- eggs", "milk")).toBeNull();
+    expect(searchSnippet("", "groc")).toBeNull();
+  });
+
+  it("cuts a long line to a window around the match", () => {
+    const line = `${"a ".repeat(40)}needle${" b".repeat(40)}`;
+    const snippet = searchSnippet(`Title\n${line}`, "needle", 10)!;
+    expect(snippet.match).toBe("needle");
+    expect(snippet.before).toBe("…a a a a a ");
+    expect(snippet.after).toBe(" b b b b b…");
+  });
+
+  it("drops a word the cut would split", () => {
+    const snippet = searchSnippet("Trip\nfind a bakery that sells oat milk for the flat before Sunday", "milk", 12)!;
+    expect(snippet.before).toBe("…sells oat ");
+    expect(snippet.after).toBe(" for the…");
+  });
+});
+
+describe("summarizeSearchResult", () => {
+  it("marks the title when it matches and keeps the preview below it", () => {
+    const result = summarizeSearchResult("Groceries\n- milk", "groc");
+    expect(result.titleMatch).toEqual({ before: "", match: "Groc", after: "eries" });
+    expect(result.snippet).toBeNull();
+    expect(result.preview).toBe("milk");
+  });
+
+  it("keeps the title and shows the matching line when only the text matches", () => {
+    const result = summarizeSearchResult("Groceries\n- milk\n- eggs", "eggs");
+    expect(result.title).toBe("Groceries");
+    expect(result.titleMatch).toBeNull();
+    expect(result.snippet).toEqual({ before: "", match: "eggs", after: "" });
+  });
+
+  it("shows a match past the title's word budget as a snippet", () => {
+    const result = summarizeSearchResult("one two three four five six", "six", 3);
+    expect(result.title).toBe("one two three");
+    expect(result.titleMatch).toBeNull();
+    expect(result.snippet).toEqual({ before: "one two three four five ", match: "six", after: "" });
   });
 });

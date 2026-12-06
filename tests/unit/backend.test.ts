@@ -3,12 +3,14 @@ import { z } from "zod";
 import { api } from "../../convex/_generated/api";
 import { CHECKPOINT_INTERVAL, MAX_NOTE_CHARS } from "../../convex/lib/collabCore";
 import {
+  PROXY_SECRET,
   TestClient,
   agentFetch,
   createAgent,
   enableNote,
   setup,
   signIn,
+  viaProxy,
   type Backend,
 } from "./backend-helpers";
 
@@ -43,7 +45,7 @@ describe("connecting a note", () => {
   it("asks for a choice when the cloud copy differs and keeps the unchosen text", async () => {
     const t = setup();
     const { as: owner } = await signIn(t);
-    await owner.mutation(api.notes.syncNote, { noteId: NOTE, content: "cloud text", updatedAt: 1 });
+    await owner.mutation(api.notes.uploadNote, { noteId: NOTE, content: "cloud text", updatedAt: 1, baseRevision: null });
     const first = await owner.mutation(api.collab.enable, { noteId: NOTE, localText: "device text" });
     expect(first).toMatchObject({ status: "needs_choice", cloudText: "cloud text" });
     if (first.status !== "needs_choice") throw new Error("expected choice");
@@ -70,20 +72,15 @@ describe("connecting a note", () => {
     expect(saved?.text).toBe("device text");
   });
 
-  it("rejects legacy whole-note writes once connected, including after deletion", async () => {
+  it("refuses whole-note uploads once connected, including an explicit one after deletion", async () => {
     const t = setup();
     const { as: owner } = await signIn(t);
     await enableNote(owner, NOTE, "connected");
-    await expect(
-      owner.mutation(api.notes.syncNote, { noteId: NOTE, content: "old tab upload", updatedAt: Date.now() }),
-    ).rejects.toThrow(/note_is_collaborative/);
-    await expect(
-      owner.mutation(api.notes.updateNote, { noteId: NOTE, content: "old tab upload", updatedAt: Date.now() }),
-    ).rejects.toThrow(/note_is_collaborative/);
+    const upload = (explicit: boolean) =>
+      owner.mutation(api.notes.uploadNote, { noteId: NOTE, content: "whole note", updatedAt: Date.now(), baseRevision: null, explicit });
+    expect(await upload(false)).toEqual({ status: "connected" });
     await owner.mutation(api.collab.deleteCloudNote, { noteId: NOTE });
-    await expect(
-      owner.mutation(api.notes.syncNote, { noteId: NOTE, content: "resurrect", updatedAt: Date.now() }),
-    ).rejects.toThrow(/note_is_collaborative/);
+    expect(await upload(true)).toEqual({ status: "connected" });
     expect(await owner.query(api.collab.head, { noteId: NOTE })).toEqual({ status: "deleted" });
   });
 
@@ -186,10 +183,36 @@ describe("agent access", () => {
   it("rejects missing, malformed and revoked keys", async () => {
     const { t, owner, agent, call } = await connectedNote("text");
     expect((await agentFetch(t, "mna_" + "A".repeat(43))("me")).status).toBe(401);
-    const bad = await t.fetch("/agent/v1/me", { headers: { Authorization: "Bearer nope" } });
+    const bad = await t.fetch("/agent/v1/me", { headers: viaProxy({ Authorization: "Bearer nope" }) });
     expect(bad.status).toBe(401);
     await owner.mutation(api.agents.revokeConnection, { connectionId: agent.connectionId });
     expect((await call("me")).status).toBe(401);
+  });
+
+  it("refuses requests that skip the Monotes proxy before touching the database", async () => {
+    const { t, agent } = await connectedNote("text");
+    const direct = (headers: Record<string, string>) =>
+      t.fetch("/agent/v1/me", { headers: { Authorization: `Bearer ${agent.token}`, ...headers } });
+    const missing = await direct({});
+    expect(missing.status).toBe(403);
+    expect(errorCode(await missing.json())).toBe("forbidden");
+    expect((await direct({ "X-Monotes-Proxy-Secret": `${PROXY_SECRET.slice(0, -1)}X` })).status).toBe(403);
+    expect((await direct({ "X-Monotes-Proxy-Secret": "" })).status).toBe(403);
+    expect(await t.run((ctx) => ctx.db.query("agentRateWindows").collect())).toEqual([]);
+
+    const saved = process.env.MONOTES_AGENT_PROXY_SECRET;
+    try {
+      for (const value of [undefined, "too-short"]) {
+        if (value === undefined) delete process.env.MONOTES_AGENT_PROXY_SECRET;
+        else process.env.MONOTES_AGENT_PROXY_SECRET = value;
+        const unconfigured = await t.fetch("/agent/v1/me", { headers: viaProxy({ Authorization: `Bearer ${agent.token}` }) });
+        expect(unconfigured.status).toBe(503);
+        expect(errorCode(await unconfigured.json())).toBe("unavailable");
+      }
+    } finally {
+      process.env.MONOTES_AGENT_PROXY_SECRET = saved;
+    }
+    expect(await t.run((ctx) => ctx.db.query("agentRateWindows").collect())).toEqual([]);
   });
 
   it("merges a stale non-overlapping edit while the person keeps typing", async () => {
@@ -286,7 +309,7 @@ describe("agent access", () => {
     await owner.mutation(api.agents.setGrant, { noteId: NOTE, connectionId: agent.connectionId, access: "edit" });
     const response = await t.fetch(`/agent/v1/notes/${NOTE}`, {
       method: "PATCH",
-      headers: { Authorization: `Bearer ${agent.token}`, "Content-Type": "application/json" },
+      headers: viaProxy({ Authorization: `Bearer ${agent.token}`, "Content-Type": "application/json" }),
       body: JSON.stringify({ version: "x", requestId: "req-big-000001", edits: [{ type: "append", text: "a".repeat(300 * 1024) }] }),
     });
     expect(response.status).toBe(413);
@@ -370,8 +393,9 @@ describe("size limits", () => {
 
   it("refuses a chosen cloud copy over the limit before writing anything", async () => {
     const t = setup();
-    const { as: owner } = await signIn(t);
-    await owner.mutation(api.notes.syncNote, { noteId: NOTE, content: big, updatedAt: 5 });
+    const { userId, as: owner } = await signIn(t);
+    // A cloud copy saved before uploads were limited.
+    await t.run((ctx) => ctx.db.insert("notes", { userId, noteId: NOTE, content: big, updatedAt: 5, revision: 1 }));
     const first = await owner.mutation(api.collab.enable, { noteId: NOTE, localText: "small" });
     expect(first.status).toBe("needs_choice");
     const chosen = await owner.mutation(api.collab.enable, {
@@ -384,8 +408,9 @@ describe("size limits", () => {
 
   it("refuses to restore a saved version over the limit without writing", async () => {
     const t = setup();
-    const { as: owner } = await signIn(t);
-    await owner.mutation(api.notes.syncNote, { noteId: NOTE, content: big, updatedAt: 5 });
+    const { userId, as: owner } = await signIn(t);
+    // A cloud copy saved before uploads were limited.
+    await t.run((ctx) => ctx.db.insert("notes", { userId, noteId: NOTE, content: big, updatedAt: 5, revision: 1 }));
     const enabled = await owner.mutation(api.collab.enable, {
       noteId: NOTE, localText: "small", choice: "local", expectedCloudUpdatedAt: 5,
     });

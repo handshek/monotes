@@ -2,8 +2,11 @@
  * Proxy for the stable agent API on the Monotes origin. Requests are forwarded to the
  * Convex HTTP actions that own every authorization and edit rule. Only the
  * Authorization and Content-Type headers are forwarded: no cookies, no
- * browser session. Responses are never cached.
+ * browser session. The proxy adds the secret the HTTP actions require, from
+ * a server-only variable; a client's copy of that header is never forwarded.
+ * Responses are never cached.
  */
+import { AGENT_PROXY_SECRET_HEADER, configuredProxySecret } from "../../convex/lib/agentProxySecret";
 import { readBoundedText } from "../../convex/lib/boundedBody";
 import { reportServerError } from "./monitoring/report";
 
@@ -35,7 +38,8 @@ function failure(status: number, code: string, message: string) {
 
 export async function forwardAgentRequest(request: Request, path: readonly string[]): Promise<Response> {
   const origin = backendOrigin();
-  if (!origin) return failure(503, "unavailable", "The agent API isn't configured on this server.");
+  const secret = configuredProxySecret(process.env.MONOTES_AGENT_PROXY_SECRET);
+  if (!origin || !secret) return failure(503, "unavailable", "The agent API isn't configured on this server.");
   if (!path.length || path.length > 3 || !path.every((segment) => SEGMENT.test(segment))) {
     return failure(404, "not_found", "Unknown endpoint.");
   }
@@ -46,7 +50,7 @@ export async function forwardAgentRequest(request: Request, path: readonly strin
     if (value !== null) target.searchParams.set(name, value);
   }
 
-  const headers = new Headers();
+  const headers = new Headers({ [AGENT_PROXY_SECRET_HEADER]: secret });
   const authorization = request.headers.get("Authorization");
   if (authorization) headers.set("Authorization", authorization);
   const contentType = request.headers.get("Content-Type");

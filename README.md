@@ -28,9 +28,15 @@ Once the app has loaded, you can edit and search local notes without a network c
 
 Cloud sync is optional for each note. Sign in with Google, select **Local Only** in the note's status bar, and confirm **Sync to Cloud** to upload it and enable background sync. Signing in does not upload every local note.
 
-A Synced note follows your account across devices. Each device uploads your edits in the background, including after you leave the note, reload or reconnect, and brings in newer text when you open the note or while it stays open. If two devices change the same note, your typing stays in the editor and the other text is saved under **Kept text** on that device. Notes don't merge unless they're connected for agents. A note deleted on another device becomes Local only here, and **Sync to Cloud** can bring it back.
+A Synced note follows your account across devices. Once you sign in, a device lists every Synced and connected note in your account, including ones it has never opened, and copies a note's text over when you first open it. Each device uploads your edits in the background, including after you leave the note, reload or reconnect, and brings in newer text when you open the note or while it stays open. If two devices change the same note, your typing stays in the editor and the other text is saved under **Kept text** on that device. Notes don't merge unless they're connected for agents. A note deleted on another device becomes Local only here, and **Sync to Cloud** can bring it back.
 
-Each signed-in account and the signed-out Local user have separate notes on a device. Signing out hides your notes without deleting them. The note's status bar shows **Synced** only when the cloud holds its text, and otherwise **Syncing**, **Waiting to upload** or **Sign in to sync**. Sync across two signed-in devices is covered by the collaboration browser tests against a local backend, not against a deployed one.
+To make a Synced note Local only again, select **Synced** in its status bar and confirm **Stop syncing**. The note stays on this device, any upload still waiting is dropped, and its cloud copy is erased at once instead of waiting in Trash. Another device that holds the note keeps its copy as Local only, with a notice, the next time it learns the cloud copy is gone: at once if the note is open there, otherwise when it next opens or uploads the note. It never uploads the note back. Stopping needs a connection; offline, nothing changes. A note connected for agents on another device is left alone.
+
+Deleting a note moves it to **Trash**, and the toast that confirms it offers **Undo**. A Local only note waits in this device's Trash with any **Kept text** for it, and its owner sees it there. Deleting a Synced or connected note needs a connection and a current session, and removes it from your account and this device as soon as the server confirms; it waits in the account's Trash, which every signed-in device lists. Trash keeps a note for 30 days, with **Restore** and **Delete forever**. After that its text, edit history and saved versions are erased; only a record that the note was deleted, with no text, stays in the cloud. A restored connected note comes back connected, but agents need access granted again. A device that already holds a copy of a deleted Synced note keeps it as Local only. See [ADR 0003](docs/adr/0003-erase-deleted-notes-after-a-grace-window.md).
+
+To delete your account, open **Settings → Account → Delete my account** and type your email address. Export your notes first if you want a copy. Every device is signed out and your agent keys stop working at once. Within minutes, Monotes erases every note in the account (Trash and deleted-note records included) with its history and saved versions, along with your agent connections, setup codes, sign-in methods and sessions. Signing in again starts a new, empty account. You choose whether this device removes its copies of the account's notes or keeps them as Local only.
+
+Each signed-in account and the signed-out Local user have separate notes on a device. Signing out hides your notes without deleting them. The note's status bar shows **Synced** only when the cloud holds its text, and otherwise **Syncing**, **Waiting to upload**, **Sign in to sync**, **Too long to sync** or **Cloud storage full**. Sync across two signed-in devices is covered by the collaboration browser tests against a local backend, not against a deployed one.
 
 ## Work on a note with your coding agent
 
@@ -56,15 +62,21 @@ Agents edit with exact replacements or appends based on the version they read. I
 
 The agent's changes appear in the editor briefly highlighted under its name. **Changes** lists agent edits and saved versions. You can compare any version with the current note and restore it as a new version; Monotes saves the current text first. Text that couldn't be merged automatically, such as typing from an older window, appears under **Kept text** on that device.
 
-Remove an agent's access per note in **Agent access**, or remove an agent entirely on the **Agent access** page at `/agent-access`. Deleting a shared note requires a connection, ends agent access, and blocks late writes from bringing it back.
+Remove an agent's access per note in **Agent access**, or remove an agent entirely on the **Agent access** page at `/agent-access`. Deleting a shared note requires a connection, ends agent access at once, and blocks late writes from bringing it back.
+
+To end agent access but keep the note, select **Stop live editing** in **Agent access**. Every agent loses access at once and later agent edits are refused. The note stays in your cloud account as a Synced note with its current text, and its change history and saved versions are deleted. Typing not yet sent stays in the editor, or under **Kept text** if an agent's change arrived first. Your other devices switch to the ordinary editor the next time they reach the note. Stopping needs a connection. You can connect the note for agents again later. See [ADR 0005](docs/adr/0005-stopping-live-editing-keeps-a-synced-note.md).
 
 Shared notes are stored on Monotes's Convex backend and aren't end-to-end encrypted. A shared note can hold up to 200,000 characters in any script, and each key is limited to 120 requests a minute. An account can have 20 connected agents, 5 setup codes waiting at once and 30 setup codes an hour. Agents list shared notes ten at a time, following a cursor for more. If a note goes over that length, for example after a large paste, its changes wait on the device and the editor says so. Sending resumes by itself once an undo or deletion brings the note back under the limit. A single change too large to ever send, or a run of changes that only fits again past what one request can carry, stops sending. The editor explains which, keeps a copy under **Kept text**, and offers to start again from the shared note. If the server keeps refusing a tab's changes, sending stops and the editor offers **Try again**, also keeping a copy.
 
-In this beta, a shared note's edit history and saved versions are never pruned, so storage grows with use. Receipts for agent edit requests are removed after a day. A retry after that is refused as a conflict rather than applied twice.
+Cloud storage is limited per account to 1,000 notes and 10 million characters of note text, counting Synced and connected notes. A note in Trash still counts, because its text is still stored, and stops counting once its text is erased. A Synced note, like a connected one, can hold up to 200,000 characters. When an upload would go over a limit, the note stays on the device and its status bar says **Too long to sync** or **Cloud storage full**. The next edit tries again. Connecting a note for agents and agent edits that would grow a full account are refused. Edits that shorten a note always go through, and typing in a connected note or restoring a saved version is never refused.
+
+A connected note keeps its full edit history, saved versions and activity for 30 days. A daily job then removes older edits, keeping the newest saved version from before that point so every later version can still be rebuilt. Older saved versions are thinned to one per day, and removed after a year. A device or agent working from a version older than that point starts again from the current text. Any unsent typing on that device is kept under **Kept text**. An agent saves a version before it edits, but a run of small agent edits within 10 minutes shares one saved version. A deleted note's history and saved versions are erased with its text, 30 days after it's deleted. Receipts for agent edit requests are removed after a day. A retry after that is refused as a conflict rather than applied twice.
 
 The pairing endpoint (`POST /api/agent/v1/pair`) is public by design: the code is the credential. Codes have 160 random bits, last 10 minutes and work once. Request bodies are capped, and issuing codes is limited per account. None of that limits a flood of requests from one address. In production, rate-limit `/api/agent/v1/*`, and especially the pairing endpoint, at the hosting edge, keyed on a client identity the platform sets and clients can't forge. The app doesn't trust forwarded-address headers itself.
 
-The agent API lives at `/api/agent/v1` on the Monotes site. Its route forwards to the Convex deployment's HTTP actions. It derives the backend from `NEXT_PUBLIC_CONVEX_URL` (`*.convex.cloud` becomes `*.convex.site`). Set `MONOTES_AGENT_API_ORIGIN` for other deployments. Push the Convex functions in `convex/` before using agent access.
+The agent API lives at `/api/agent/v1` on the Monotes site. Its route forwards to the Convex deployment's HTTP actions. It derives the backend from `NEXT_PUBLIC_CONVEX_URL` (`*.convex.cloud` becomes `*.convex.site`). Set `MONOTES_AGENT_API_ORIGIN` for other deployments. Set `MONOTES_SITE_URL` to the public address (for example `https://monotes.example`) so social cards, `robots.txt` and the sitemap use absolute links to it; on Vercel the production domain is used when it is unset. Push the Convex functions in `convex/` before using agent access.
+
+The HTTP actions answer only requests from that route, so the public `*.convex.site` address can't be used to skip edge rate limits. The route sends a shared secret in a header the HTTP actions check before any other work, and never forwards a copy sent by a client. Set the same random value of at least 32 characters as `MONOTES_AGENT_PROXY_SECRET` on the app's host (not as a `NEXT_PUBLIC_` variable) and on the Convex deployment (`npx convex env set --prod MONOTES_AGENT_PROXY_SECRET -- <value>`, or the dashboard). `openssl rand -base64 32` makes a suitable value. Until both have it, the agent API answers 503. A request straight to the backend without the secret gets 403, and so does every request through the route while the two values differ. `scripts/collab-e2e.sh` and `bun run dev:signed-in` set it for their local backends.
 
 ## Run locally
 
@@ -81,6 +93,18 @@ bunx convex dev
 ```
 
 Follow the CLI prompts to select or create your development deployment. The CLI writes `CONVEX_DEPLOYMENT` and `NEXT_PUBLIC_CONVEX_URL` to `.env.local`. Keep that file out of Git.
+
+A deployment that stored notes before note listings existed lists them on other devices only after one backfill. Run it once after pushing the functions; running it again changes nothing. Add `--prod` to run it on the production deployment.
+
+```sh
+bunx convex run notes:backfillListings
+```
+
+Notes deleted before erasure existed are erased only after one more backfill, which gives each its erasure date 30 days after its deletion. Run it once the same way.
+
+```sh
+bunx convex run deletion:backfillPurgeDates
+```
 
 For Google sign-in, configure the development deployment with the [Convex Auth setup guide](https://github.com/get-convex/convex-auth/blob/main/docs/pages/setup/manual.mdx) and [Google OAuth guide](https://github.com/get-convex/convex-auth/blob/main/docs/pages/config/oauth/google.mdx). The app's providers and auth routes are already implemented. Set `SITE_URL`, `JWT_PRIVATE_KEY`, `JWKS`, `AUTH_GOOGLE_ID`, and `AUTH_GOOGLE_SECRET` in the Convex deployment, not in public client variables. For the default local server, `SITE_URL` is `http://localhost:3000`.
 
@@ -110,9 +134,13 @@ Error reporting is off unless you set a Sentry DSN. Without one, the build leave
 
 Events never carry note text, titles, agent keys, pairing codes or emails. The SDK collects no user, IP, header, cookie, body, query string or local-variable data. Each event is scrubbed again before it leaves: query strings and fragments are cut from URLs, and typing, click and console breadcrumbs are dropped. The browser SDK loads in its own chunk after startup, about 27 KB gzipped.
 
-If the site sends a Content-Security-Policy, add the DSN's origin to its `connect-src`, for example `https://o123.ingest.us.sentry.io`. The SDK chunk is loaded by Next.js's own scripts, so a nonce policy with `'strict-dynamic'` needs no `script-src` change.
+The page's Content-Security-Policy adds the DSN's origin to `connect-src` automatically. The SDK chunk is loaded by Next.js's own scripts, so the nonce policy with `'strict-dynamic'` needs no `script-src` change.
 
 Convex functions report through Convex's built-in Sentry integration rather than the SDK. Set it up under the deployment's Settings → Integrations in the Convex dashboard; it needs the Convex Pro plan. Create that Sentry project with the Node.js platform.
+
+## Deploy to production
+
+[Deploy Monotes to production](docs/deploy.md) covers the Convex production deployment, Vercel, every environment variable, the Google OAuth client, edge rate limits and a launch checklist. `scripts/deploy-wizard.sh` walks you through the steps that need your accounts.
 
 ## Try signed-in features without Google
 
@@ -136,6 +164,20 @@ bun run test:unit
 bun run test:e2e
 bun run typecheck
 ```
+
+GitHub Actions runs the same checks and the browser suite on every pull request and on each push to `master` (`.github/workflows/ci.yml`). Neither job needs a Convex deployment. The browser job builds against an unused local address, because local notes work without a backend.
+
+Run both CI jobs on Linux in Docker before pushing. Some failures, such as WebKit's download names, only show on Linux.
+
+```sh
+scripts/ci-local.sh                                 # both jobs, as CI runs them
+scripts/ci-local.sh checks                          # lint, Sodium lint, typecheck and unit tests
+scripts/ci-local.sh e2e --repeat-each=3 --retries=0 # browser tests, hunting flaky ones
+```
+
+The script uses the Playwright image for the version in `bun.lock`, with the Node and Bun versions from `ci.yml`, and 4 CPUs like GitHub's runners. It tests a copy of the working tree, including uncommitted files, and needs a running Docker (with OrbStack, `orb start`). The browser report is `.audit/ci-local/e2e/html/index.html`.
+
+Unit tests that schedule Convex functions must fake `setTimeout` (`vi.useFakeTimers({ toFake: ["setTimeout"] })`). convex-test runs scheduled work on a real timer, which would fire after the test ends and fail a later one, so `tests/unit/scheduled-functions-guard.ts` fails the test that schedules instead.
 
 `bun run lint:sodium` checks the UI against the Sodium design system's rules: its tokens and type roles only, no raw colours or sizes, square corners and one primary action per group.
 

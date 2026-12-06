@@ -8,6 +8,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { useLiveQuery } from "dexie-react-hooks";
 import Navbar from "@/app/(notes)/navbar";
 import { getNote } from "@/lib/local-notes";
+import { signInHref } from "@/lib/signin-redirect";
 import { noteTitle } from "../../../../convex/lib/collabCore";
 import { AgentAccessExplanation } from "@/components/agents/agent-access-dialog";
 import { CreateAgentKey } from "@/components/agents/agent-setup";
@@ -197,7 +198,7 @@ export default function AgentAccessPage() {
           <AuthLoading>{null}</AuthLoading>
           <Unauthenticated>
             <p className="type-body-sm text-text-1">
-              <Link href="/signin" className="underline underline-offset-4">Sign in</Link> to manage agent keys.
+              <Link href={signInHref("/agent-access")} className="underline underline-offset-4">Sign in</Link> to manage agent keys.
             </p>
           </Unauthenticated>
           <Authenticated>
