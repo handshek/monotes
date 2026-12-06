@@ -2,7 +2,7 @@
 
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { safeHref } from "@/lib/safe-href";
+import { safeHref } from "@/lib/editor-links";
 import { Checkbox } from "@/components/sodium/ui/checkbox";
 import { cn } from "@/lib/sodium/utils";
 

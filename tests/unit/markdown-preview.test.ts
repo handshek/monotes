@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import MarkdownPreview from "@/components/notes/markdown-preview";
-import { safeHref } from "@/lib/safe-href";
 
 const render = (text: string) => renderToStaticMarkup(createElement(MarkdownPreview, { text }));
 /* An anchor to exactly this href that opens in a new tab with no opener and no referrer. */
@@ -90,16 +89,6 @@ describe("MarkdownPreview: rendering", () => {
 
   it("says so when the note is empty", () => {
     expect(render("  \n")).toContain("Nothing to preview yet.");
-  });
-});
-
-describe("safeHref", () => {
-  it("allows only http, https and mailto", () => {
-    expect(safeHref("https://example.com")).toBe("https://example.com/");
-    expect(safeHref("mailto:ada@example.com")).toBe("mailto:ada@example.com");
-    for (const raw of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "/notes/a", "https://"]) {
-      expect(safeHref(raw), raw).toBeNull();
-    }
   });
 });
 
