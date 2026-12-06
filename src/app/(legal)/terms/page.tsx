@@ -3,7 +3,7 @@ import { LegalDocument, LegalList, LegalSection, TextLink } from "@/components/l
 import { Fact } from "@/components/legal/facts";
 
 export const metadata: Metadata = {
-  title: "Terms of service · Monotes",
+  title: "Terms of service",
   description: "The terms for using the Monotes free beta, its limits, and your responsibilities for connected agents.",
 };
 

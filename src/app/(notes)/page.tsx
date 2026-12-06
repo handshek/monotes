@@ -1,26 +1,5 @@
-import type { Metadata } from "next";
 import Navbar from "@/app/(notes)/navbar";
 import NotesSearchList from "./notes-search-list";
-
-export const metadata: Metadata = {
-  title: "Monotes",
-  description:
-    "A modern, distraction-free note-taking application with markdown support, cloud synchronization, and a clean writing experience. Built for writers, developers, and anyone who values focused productivity.",
-  keywords: [
-    "note taking",
-    "markdown editor",
-    "distraction free writing",
-    "cloud notes",
-    "productivity app",
-    "writing app",
-  ],
-  openGraph: {
-    title: "Monotes - Modern Note Taking App",
-    description:
-      "A distraction-free note-taking application with markdown support and cloud sync.",
-    type: "website",
-  },
-};
 
 export default function LandingPage() {
   return (
