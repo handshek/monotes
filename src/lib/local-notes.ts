@@ -2,7 +2,7 @@ import Dexie from "dexie";
 import { adoptOwnerlessNotes, getDB, LOCAL_OWNER, type NoteContent, type RecoveryRecord } from "./local-db";
 import { readCurrentOwner, setCurrentOwner } from "./current-owner";
 import type { CloudVersion, NoteCloud } from "./note-cloud";
-import { compareNoteRevisions, createDraft, type NoteDraft } from "./local-drafts";
+import { compareNoteRevisions, createDraft, readPendingDraft, type NoteDraft } from "./local-drafts";
 
 /* A note in the current owner's space. Anyone else's reads as missing. */
 export async function getNote(slug: string): Promise<NoteContent | null> {
@@ -22,9 +22,8 @@ export async function saveNote(draft: NoteDraft): Promise<NoteContent | null> {
   const db = getDB();
   return db.transaction("rw", db.notes, db.recoveries, db.pendingUploads, async () => {
     const existing = await db.notes.get(draft.id);
-    if (!existing || compareNoteRevisions(existing, draft) >= 0) {
-      return existing ?? null;
-    }
+    if (!existing) return restoreDiscarded(draft);
+    if (compareNoteRevisions(existing, draft) >= 0) return existing;
     if (existing.collab) {
       // A connected note only changes through collaboration updates. Keep
       // text typed in the old editor separately instead of dropping it.
@@ -58,6 +57,62 @@ export async function createNewNote(slug: string): Promise<NoteContent> {
   const note = { ...empty, ...createDraft(empty, "") };
   await getDB().notes.add(note);
   return note;
+}
+
+/*
+ * Notes deleted for holding nothing, with the owner each belonged to. Shared
+ * by every tab, so typing a tab still had in its session storage when the note
+ * was deleted brings the note back instead of being dropped as if the person
+ * had deleted it.
+ */
+const DISCARDED_PREFIX = "monotes-discarded-empty:";
+
+function discardedOwner(slug: string): string | null {
+  try {
+    return localStorage.getItem(DISCARDED_PREFIX + slug);
+  } catch {
+    return null;
+  }
+}
+
+/* Typing for a note deleted while empty recreates it, Local only, for the owner it had. */
+async function restoreDiscarded(draft: NoteDraft): Promise<NoteContent | null> {
+  const owner = discardedOwner(draft.id);
+  if (owner === null || draft.content === "") return null;
+  const { id, content, updatedAt, localRevision } = draft;
+  const note: NoteContent = { id, owner, content, updatedAt, localRevision, cloudStatus: "local" };
+  await getDB().notes.add(note);
+  try {
+    localStorage.removeItem(DISCARDED_PREFIX + draft.id);
+  } catch {
+    // The marker only matters while a draft might still arrive.
+  }
+  return note;
+}
+
+/*
+ * Delete a note that holds nothing: no text, Local only, not connected, and
+ * nothing waiting to upload, kept aside or still being saved by this tab.
+ * Checks and deletes in one transaction, so a save that lands first keeps it.
+ */
+export async function discardEmptyNote(slug: string): Promise<boolean> {
+  if (readPendingDraft(slug)) return false;
+  const db = getDB();
+  return db.transaction("rw", db.notes, db.recoveries, db.pendingUploads, async () => {
+    const note = await db.notes.get(slug);
+    if (!note || note.owner !== readCurrentOwner() || note.content !== "" || note.collab || note.cloudStatus !== "local") {
+      return false;
+    }
+    if ((await db.pendingUploads.get(slug)) || (await db.recoveries.where("noteId").equals(slug).count())) return false;
+    // Without the marker a late draft couldn't bring the note back, so the note stays.
+    try {
+      localStorage.setItem(DISCARDED_PREFIX + slug, note.owner);
+    } catch {
+      return false;
+    }
+    await db.notes.delete(slug);
+    return true;
+  });
 }
 
 const clockOf = (note: NoteContent) => note.localRevision?.clock ?? note.updatedAt;
@@ -172,11 +227,11 @@ export async function claimNotes(account: string, cloudIds: string[]): Promise<v
 }
 
 /* A confirmed sign-in: show that account, and claim its notes from before owners existed. */
-export async function confirmSignIn(account: string, cloud: Pick<NoteCloud, "listNoteIds">) {
+export async function confirmSignIn(account: string, cloud: Pick<NoteCloud, "listNotes">) {
   if (readCurrentOwner() !== account) setCurrentOwner(account);
   try {
     await adoptOwnerlessNotes(getDB());
-    await claimNotes(account, await cloud.listNoteIds());
+    await claimNotes(account, (await cloud.listNotes()).map((note) => note.noteId));
   } catch {
     // Claimed on the next confirmed sign-in; the notes are safe meanwhile.
   }

@@ -103,9 +103,10 @@ export async function hydrateCloudNote(noteId: string, content: string, updatedA
 
 export async function forgetLocalNote(noteId: string) {
   const db = getDB();
-  await db.transaction("rw", db.notes, db.collabClients, db.recoveries, async () => {
+  await db.transaction("rw", [db.notes, db.collabClients, db.recoveries, db.pendingUploads], async () => {
     await db.notes.delete(noteId);
     await db.collabClients.where("noteId").equals(noteId).delete();
     await db.recoveries.where("noteId").equals(noteId).delete();
+    await db.pendingUploads.delete(noteId);
   });
 }

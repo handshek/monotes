@@ -1,12 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { capture, editor, toastTitle } from "./notes-helpers";
+import { capture, createNote, editor, readStoredNote, toastTitle, waitForStoredContent } from "./notes-helpers";
 
 test("the direct new-note route creates exactly one durable note", async ({ page }, testInfo) => {
   await page.goto("/new");
   const welcome = page.getByRole("dialog", { name: "Welcome to Monotes" });
   await expect(welcome).toBeVisible();
-  await welcome.getByRole("checkbox", { name: "Do not show again" }).check();
-  await welcome.getByRole("button", { name: "Okay", exact: true }).click();
+  await welcome.getByRole("button", { name: "Start writing", exact: true }).click();
   await expect(editor(page)).toBeVisible();
   const notePath = new URL(page.url()).pathname;
   expect(notePath).not.toBe("/new");
@@ -42,3 +41,41 @@ for (const entry of ["home", "direct"] as const) {
     await capture(page, testInfo, "failed-creation-keeps-list-intact");
   });
 }
+
+test("leaving a note before typing in it leaves nothing behind", async ({ page }, testInfo) => {
+  const empty = await createNote(page);
+  await page.getByRole("button", { name: "New note", exact: true }).click();
+  await expect(page).not.toHaveURL(new RegExp(`/${empty}$`));
+  await expect(editor(page)).toBeVisible();
+  const written = new URL(page.url()).pathname.slice(1);
+  await expect.poll(() => readStoredNote(page, empty)).toBeNull();
+  await editor(page).fill("The note with words stays.");
+  await waitForStoredContent(page, written, "The note with words stays.");
+  await page.goto("/");
+  const notes = page.getByRole("region", { name: "Your Notes", exact: true });
+  await expect(notes.getByRole("link")).toHaveCount(1);
+  await expect(notes.getByRole("link")).toHaveAttribute("href", `/${written}`);
+  await capture(page, testInfo, "home-after-leaving-an-empty-note");
+});
+
+test("typing done just before leaving a note is kept", async ({ page }) => {
+  const id = await createNote(page);
+  await editor(page).fill("Typed, then gone at once.");
+  await page.getByRole("button", { name: "New note", exact: true }).click();
+  await expect(page).not.toHaveURL(new RegExp(`/${id}$`));
+  await page.reload();
+  await waitForStoredContent(page, id, "Typed, then gone at once.");
+});
+
+test("an empty note open in another tab survives leaving it here, and keeps that tab's typing", async ({ page, context }) => {
+  const id = await createNote(page);
+  const otherTab = await context.newPage();
+  await otherTab.goto(`/${id}`);
+  await expect(editor(otherTab)).toBeVisible();
+  await page.getByRole("button", { name: "New note", exact: true }).click();
+  await expect(page).not.toHaveURL(new RegExp(`/${id}$`));
+  await page.waitForTimeout(500);
+  expect((await readStoredNote(page, id))?.content).toBe("");
+  await editor(otherTab).fill("Written in the tab that stayed.");
+  await waitForStoredContent(otherTab, id, "Written in the tab that stayed.");
+});
