@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { capture, createNote, editor, readStoredNote, toastTitle, waitForStoredContent } from "./notes-helpers";
+import { capture, createNote, editor, readStoredNote, toastTitle, waitForStoredContent, saveShortcut } from "./notes-helpers";
 
 const draftContent = "This tab's pending draft needs an honest save result.";
 const newerContent = "The newer edit committed by the other tab.";
 
-test("manual save does not acknowledge a pending draft displaced by another tab", async ({ page, context }, testInfo) => {
+test("manual save does not acknowledge a pending draft displaced by another tab", async ({ page, context, isMobile }, testInfo) => {
   const id = await createNote(page);
   await editor(page).fill("The shared starting point.");
   await waitForStoredContent(page, id, "The shared starting point.");
@@ -45,7 +45,7 @@ test("manual save does not acknowledge a pending draft displaced by another tab"
   ), id);
   await capture(page, testInfo, "pending-draft-before-manual-save");
 
-  await editor(page).press("ControlOrMeta+s");
+  await editor(page).press(saveShortcut(isMobile));
   const success = page.getByText("Saved", { exact: true });
   const failure = toastTitle(page, "Couldn’t save note");
   const updated = page.getByText("Updated from another tab", { exact: true });
@@ -75,11 +75,11 @@ test("manual save does not acknowledge a pending draft displaced by another tab"
   expect(observed.failureVisible).toBe(false);
 });
 
-test("manual save acknowledges text that is actually durable", async ({ page }, testInfo) => {
+test("manual save acknowledges text that is actually durable", async ({ page, isMobile }, testInfo) => {
   const id = await createNote(page);
   const content = "This manual save stores the exact words shown here.";
   await editor(page).fill(content);
-  await editor(page).press("ControlOrMeta+s");
+  await editor(page).press(saveShortcut(isMobile));
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await expect(page.getByText("Updated from another tab", { exact: true })).not.toBeVisible();
   await expect(toastTitle(page, "Couldn’t save note")).not.toBeVisible();

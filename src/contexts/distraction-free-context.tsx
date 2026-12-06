@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 interface DistractionFreeContextType {
   isDistracted: boolean;
@@ -13,25 +13,16 @@ const DistractionFreeContext = createContext<DistractionFreeContextType | undefi
 export function DistractionFreeProvider({ children }: { children: ReactNode }) {
   const [isDistracted, setIsDistracted] = useState(false);
 
-  const triggerDistraction = () => {
-    setIsDistracted(true);
-  };
+  // Stable, so the editor's extensions and the navbar's listeners aren't rebuilt on every keystroke.
+  const triggerDistraction = useCallback(() => setIsDistracted(true), []);
+  const resetDistraction = useCallback(() => setIsDistracted(false), []);
 
-  const resetDistraction = () => {
-    setIsDistracted(false);
-  };
-
-  return (
-    <DistractionFreeContext.Provider
-      value={{
-        isDistracted,
-        triggerDistraction,
-        resetDistraction,
-      }}
-    >
-      {children}
-    </DistractionFreeContext.Provider>
+  const value = useMemo(
+    () => ({ isDistracted, triggerDistraction, resetDistraction }),
+    [isDistracted, triggerDistraction, resetDistraction],
   );
+
+  return <DistractionFreeContext.Provider value={value}>{children}</DistractionFreeContext.Provider>;
 }
 
 export function useDistractionFree() {

@@ -1,27 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import CodeMirror, { EditorSelection } from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorView, keymap } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
-import { vim } from "@replit/codemirror-vim";
 import { toast } from "@/components/sodium/ui/toast";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
 import { Unauthenticated } from "convex/react";
-import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
+import Link from "next/link";
+import { signInHref } from "@/lib/signin-redirect";
 import { useLocalNote } from "@/hooks/useLocalNote";
 import { useVimCommands } from "@/hooks/useVimCommands";
 import { getNote } from "@/lib/local-notes";
 import { useUploadQueue, useUploadStatus } from "@/contexts/upload-queue-context";
 import { keepCursorOnCloudText } from "@/lib/cloud-text-extension";
+import { escapeThenTabLeaves, TAB_FOCUS_HINT, TAB_FOCUS_HINT_ID } from "@/lib/editor-tab-focus";
+import { startInsertWhenEmpty, vimWithMode, type VimMode } from "@/lib/vim-mode";
 import NotesMetadataBar from "./notes-metadata-bar";
 import RecoveryNotice from "./recovery-notice";
 import WelcomeDialog from "./welcome-dialog";
 import { useEditorSettings } from "@/contexts/editor-settings-context";
 import { useDistractionFree } from "@/contexts/distraction-free-context";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/sodium/ui/alert";
-import { Button } from "@/components/sodium/ui/button";
+import { Button, buttonVariants } from "@/components/sodium/ui/button";
 import { Document } from "@/components/sodium/icon";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyIcon, EmptyTitle } from "@/components/sodium/ui/empty-state";
 
@@ -34,9 +36,9 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
   const { note, setMarkdown, saveNow, saveError, replacedRevision, loadError } = useLocalNote(id);
   const queue = useUploadQueue();
   const uploadStatus = useUploadStatus(id);
-  const goToSignIn = useGoToSignIn();
   const { settings } = useEditorSettings();
   const { triggerDistraction } = useDistractionFree();
+  const [vimMode, setVimMode] = useState<VimMode>("normal");
 
   // The text is safe once it's on this device, so saving never waits on the cloud.
   const saveAndSync = useCallback(async () => {
@@ -78,14 +80,15 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
 
   // Built in the browser only: the placeholder is a DOM element (see notePlaceholder).
   const emptyPlaceholder = useMemo(
-    () => (typeof document === "undefined" ? "Start typing" : notePlaceholder()),
-    [],
+    () => (typeof document === "undefined" ? "Start typing" : notePlaceholder(settings.vimMode)),
+    [settings.vimMode],
   );
 
   const extensions = useMemo(() => {
     const exts = [
       markdown(),
       keepCursorOnCloudText,
+      escapeThenTabLeaves,
       ...editorThemeExtensions(),
       EditorView.scrollMargins.of(() => ({ top: 200, bottom: 200 })),
       keymap.of([{ key: "Mod-s", run: handleSave, preventDefault: true }]),
@@ -93,7 +96,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
     ];
 
     if (settings.vimMode) {
-      exts.push(vim());
+      exts.push(...vimWithMode(setVimMode));
     }
 
     return exts;
@@ -106,13 +109,14 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
           <EmptyIcon icon={Document} />
           <EmptyHeader>
             <EmptyTitle>Note not found</EmptyTitle>
-            <EmptyDescription>This note doesn’t exist locally. Create a new one instead.</EmptyDescription>
+            <EmptyDescription>
+              No note with this link is saved on this device.
+              <Unauthenticated> If you saved it to your account, <Link href={signInHref(`/${id}`)}>sign in</Link> to open it.</Unauthenticated>
+            </EmptyDescription>
           </EmptyHeader>
-          <Unauthenticated>
-            <EmptyContent>
-              <Button variant="secondary" onClick={goToSignIn}>Sign in</Button>
-            </EmptyContent>
-          </Unauthenticated>
+          <EmptyContent>
+            <Link href="/new" className={buttonVariants({ variant: "secondary" })}>New note</Link>
+          </EmptyContent>
         </Empty>
       </div>
     );
@@ -135,6 +139,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
       style={{ "--editor-font-size": `${settings.fontSize}px` } as CSSProperties}
     >
       <WelcomeDialog />
+      <p id={TAB_FOCUS_HINT_ID} className="sr-only">{TAB_FOCUS_HINT}</p>
       <div className="py-12">
         <NotesMetadataBar
           lastEdited={note?.updatedAt}
@@ -142,6 +147,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
           uploadStatus={uploadStatus}
           noteId={noteId}
           prepareConnect={prepareConnect}
+          vimMode={settings.vimMode ? vimMode : undefined}
         />
         {saveError && (
           <Alert status="fail" className="mb-4">
@@ -177,6 +183,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
               selection: EditorSelection.cursor(pos),
               effects: EditorView.scrollIntoView(pos, { y: "center" }),
             });
+            startInsertWhenEmpty(view);
           }}
         />
       </div>

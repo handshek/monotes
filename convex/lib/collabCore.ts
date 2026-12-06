@@ -38,6 +38,12 @@ export const MAX_HISTORY_ROWS = 4_000;
 export const MAX_HISTORY_BYTES = 6 * 1024 * 1024;
 
 const CLIENT_ID_PATTERN = /^c_[A-Za-z0-9_-]{8,64}$/;
+const NOTE_ID_PATTERN = /^[0-9A-Za-z]{10}$/;
+
+/* Note ids are the 10-character base62 slugs every device generates. */
+export function isNoteId(noteId: string): boolean {
+  return NOTE_ID_PATTERN.test(noteId);
+}
 
 export function isHumanClientId(clientId: string): boolean {
   return CLIENT_ID_PATTERN.test(clientId);

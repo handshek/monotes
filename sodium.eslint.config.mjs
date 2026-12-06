@@ -43,4 +43,6 @@ export default [
     rules: sodium.configs.app.rules,
   },
   {files: ['**/components/sodium/{ui,ai}/**', '**/components/sodium/icon.tsx', '**/lib/sodium/**'], rules: sodium.configs.source.rules},
+  // next/og draws icons and social images from inline styles; CSS classes and Sodium's variables don't exist there.
+  {files: ['**/app/{opengraph-image,icon,apple-icon}.tsx', '**/lib/site-mark.tsx'], rules: {'sodium/no-inline-style': 'off'}},
 ];

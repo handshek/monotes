@@ -29,25 +29,36 @@ export default function Navbar() {
     }
   };
 
+  // The navbar fades while someone types. It comes back on anything that isn't typing: the pointer moving, a touch,
+  // or Tab and Escape, the keys that leave the text. Capture sees Escape even when Vim keeps it.
   useEffect(() => {
-    const handleMouseMove = () => {
-      resetDistraction();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Tab" || event.key === "Escape") resetDistraction();
     };
-
-    document.addEventListener("mousemove", handleMouseMove);
+    const options = { capture: true, passive: true };
+    document.addEventListener("mousemove", resetDistraction, options);
+    document.addEventListener("touchstart", resetDistraction, options);
+    document.addEventListener("keydown", onKeyDown, options);
     return () => {
-      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mousemove", resetDistraction, options);
+      document.removeEventListener("touchstart", resetDistraction, options);
+      document.removeEventListener("keydown", onKeyDown, options);
     };
   }, [resetDistraction]);
 
   return (
     <nav
+      onFocus={resetDistraction}
       className={cn(
-        "fixed start-0 top-0 flex w-full items-center justify-between p-2 transition-opacity duration-(--dur-overlay) ease-out",
+        // Opaque, so a long note scrolls under the bar instead of showing through its buttons. Beside the open
+        // desktop sidebar it starts where the sidebar ends.
+        "fixed end-0 top-0 z-(--z-raised) flex items-center justify-between bg-page p-2",
+        "transition-[opacity,inset-inline-start] duration-(--dur-overlay) ease-out",
+        !isMobile && open ? "start-64" : "start-0",
         isDistracted ? "opacity-15" : "opacity-100",
       )}
     >
-      {/* With the desktop sidebar open it sits over this spot and carries its own toggle. */}
+      {/* The open desktop sidebar carries its own toggle. */}
       {(isMobile || !open) && (
         <Button
           variant="ghost"
