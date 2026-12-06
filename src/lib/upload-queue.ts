@@ -173,6 +173,7 @@ export class UploadQueue {
     if (!this.account) throw new Error("Sign in to stop syncing this note");
     if (note.owner !== this.account) throw new Error(NOT_THEIRS);
     if (!this.isOnline()) throw new Error("Connect to the internet to remove the cloud copy");
+    let problem: string | undefined;
     await this.lock(noteId, async () => {
       clearTimeout(this.timers.get(noteId));
       this.timers.delete(noteId);
@@ -181,7 +182,6 @@ export class UploadQueue {
       // Local only first, so the deletion reaching this device's open note
       // doesn't read as one made on another device.
       if (!before || !(await becomeLocalOnly(noteId))) return;
-      let problem: string;
       try {
         const result = await this.cloud.remove(noteId);
         if (result === "removed") return;
@@ -192,10 +192,12 @@ export class UploadQueue {
         problem = "Couldn’t remove the cloud copy. The note is still Synced; try again.";
       }
       await becomeSyncedAgain(before, hadPendingUpload);
-      // Its timer was cleared above, and the marker may come back unchanged.
-      this.uploadNow(noteId);
-      throw new Error(problem);
     }, { wait: true });
+    if (problem === undefined) return;
+    // Its timer was cleared above, and the marker may come back unchanged.
+    // Scheduled once the lock is free, or the upload would find it held and back off.
+    this.uploadNow(noteId);
+    throw new Error(problem);
   }
 
   /* The open note's cloud copy moved on. Bring it here, or let an upload settle it. */
