@@ -520,7 +520,7 @@ test("each owner has a separate space on a device", async ({ page }) => {
 
   await page.getByRole("button", { name: "Sign out" }).click();
   // The open note can also offer Sign in once it leaves the owner's space, so check the sidebar's offer.
-  await expect(page.getByText("Sign in to sync notes to the cloud")).toBeVisible();
+  await expect(page.getByText("Sign in to sync notes across devices", { exact: false })).toBeVisible();
   await page.goto(`/${id}`);
   await expect(page.getByText("Note not found")).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
@@ -529,7 +529,7 @@ test("each owner has a separate space on a device", async ({ page }) => {
   await page.goto(`/${id}`);
   await expect(page.getByText("Note not found")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByText("Sign in to sync notes to the cloud")).toBeVisible();
+  await expect(page.getByText("Sign in to sync notes across devices", { exact: false })).toBeVisible();
 
   await signIn(page, "first", first);
   await page.goto(`/${id}`);
