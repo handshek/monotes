@@ -5,6 +5,8 @@ import type { NoteContent } from "@/lib/local-db";
 
 export type UploadResult = FunctionReturnType<typeof api.notes.uploadNote>;
 export type CloudVersion = Extract<UploadResult, { status: "conflict" }>["cloud"];
+export type AccountNotes = FunctionReturnType<typeof api.notes.listUserNotes>;
+export type NoteListing = NonNullable<AccountNotes>["notes"][number];
 
 export interface UploadOptions {
   /* The cloud revision this text was edited from; null before first contact. */
@@ -18,8 +20,11 @@ export interface NoteCloud {
   upload(note: Pick<NoteContent, "id" | "content" | "updatedAt">, options: UploadOptions): Promise<UploadResult>;
   /* The note's cloud text, or null if there is none or it is connected. */
   fetch(noteId: string): Promise<CloudVersion | null>;
-  /* The ids of the notes in the signed-in account, without their text. */
-  listNoteIds(): Promise<string[]>;
+  /*
+   * The signed-in account's notes, newest first, each with only the start of
+   * its text. Deleted notes are left out; connected notes are listed.
+   */
+  listNotes(): Promise<NoteListing[]>;
 }
 
 export function convexNoteCloud(client: Pick<ConvexReactClient, "mutation" | "query">): NoteCloud {
@@ -37,6 +42,6 @@ export function convexNoteCloud(client: Pick<ConvexReactClient, "mutation" | "qu
       if (!cloud || cloud.epoch) return null;
       return { content: cloud.content, updatedAt: cloud.updatedAt, revision: cloud.revision };
     },
-    listNoteIds: () => client.query(api.notes.listNoteIds, {}),
+    listNotes: async () => (await client.query(api.notes.listUserNotes, {}))?.notes ?? [],
   };
 }

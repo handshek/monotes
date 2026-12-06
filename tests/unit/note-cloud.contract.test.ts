@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { api } from "../../convex/_generated/api";
+import { api, internal } from "../../convex/_generated/api";
 import { convexNoteCloud, type NoteCloud } from "../../src/lib/note-cloud";
-import { enableNote, setup, signIn } from "./backend-helpers";
+import { enableNote, setup, signIn, TestClient, type Owner } from "./backend-helpers";
 import { MemoryCloud } from "./memory-cloud";
 
 const NOTE = "Note000001";
@@ -35,14 +35,19 @@ async function memoryHarness(): Promise<Harness> {
 
 async function convexHarness(): Promise<Harness> {
   const t = setup();
-  const { as } = await signIn(t);
+  const { as, userId } = await signIn(t);
   const client = (who: typeof t | typeof as) =>
     ({ mutation: who.mutation, query: who.query }) as unknown as Parameters<typeof convexNoteCloud>[0];
   return {
     cloud: convexNoteCloud(client(as)),
     signedOutCloud: () => convexNoteCloud(client(t)),
-    read: async (noteId) => (await as.query(api.notes.getNote, { noteId }))?.content ?? null,
-    remove: async (noteId) => { await as.mutation(api.notes.deleteNote, { noteId }); },
+    read: async (noteId) => {
+      const row = await t.run((ctx) =>
+        ctx.db.query("notes").withIndex("by_user_and_noteId", (q) => q.eq("userId", userId).eq("noteId", noteId)).first(),
+      );
+      return row && !row.deletedAt ? row.content : null;
+    },
+    remove: async (noteId) => { await as.mutation(api.collab.deleteCloudNote, { noteId }); },
     connect: async (noteId, text) => { await enableNote(as, noteId, text); },
   };
 }
@@ -131,25 +136,45 @@ describe.each([
     expect(await cloud.fetch("Note000002")).toBeNull();
   });
 
-  it("lists only the ids of notes it holds", async () => {
+  it("lists the notes it holds, newest first, each with only the start of its text", async () => {
+    const { cloud } = await harness();
+    const long = `# Trip\n\n${"word ".repeat(200)}SECRET-TAIL`;
+    await cloud.upload(note("  older note  ", 1), background);
+    await cloud.upload({ id: "Note000002", content: long, updatedAt: 2 }, background);
+    const listed = await cloud.listNotes();
+    expect(listed).toEqual([
+      { noteId: "Note000002", head: long.slice(0, 300), words: 203, updatedAt: 2 },
+      { noteId: NOTE, head: "older note", words: 2, updatedAt: 1 },
+    ]);
+    expect(JSON.stringify(listed)).not.toContain("SECRET-TAIL");
+  });
+
+  it("lists a note's latest text, and stops listing it once deleted", async () => {
     const { cloud, remove } = await harness();
     await cloud.upload(note("first"), background);
-    await cloud.upload({ id: "Note000002", content: "second", updatedAt: 1 }, background);
+    await cloud.upload(note("second draft", 5), { baseRevision: 1 });
+    expect(await cloud.listNotes()).toEqual([{ noteId: NOTE, head: "second draft", words: 2, updatedAt: 5 }]);
     await remove(NOTE);
-    expect(await cloud.listNoteIds()).toEqual(["Note000002"]);
+    expect(await cloud.listNotes()).toEqual([]);
+    await cloud.upload(note("back", 6), { baseRevision: null, explicit: true });
+    expect(await cloud.listNotes()).toEqual([{ noteId: NOTE, head: "back", words: 1, updatedAt: 6 }]);
+  });
+
+  it("lists connected notes", async () => {
+    const { cloud, connect } = await harness();
+    await connect("Note000002", "shared with an agent");
+    expect((await cloud.listNotes()).map(({ noteId, head }) => ({ noteId, head }))).toEqual([
+      { noteId: "Note000002", head: "shared with an agent" },
+    ]);
+  });
+
+  it("lists nothing for a signed-out session", async () => {
+    const { signedOutCloud } = await harness();
+    expect(await signedOutCloud().listNotes()).toEqual([]);
   });
 });
 
-describe("older writers", () => {
-  it("bumps the revision from syncNote and updateNote, so devices notice", async () => {
-    const { as } = await signIn(setup());
-    const write = { noteId: NOTE, content: "old tab", updatedAt: 1 };
-    await as.mutation(api.notes.syncNote, write);
-    await as.mutation(api.notes.syncNote, { ...write, content: "old tab 2" });
-    await as.mutation(api.notes.updateNote, { ...write, content: "old tab 3" });
-    expect(await as.query(api.collab.openInfo, { noteId: NOTE })).toMatchObject({ status: "ok", revision: 3 });
-  });
-
+describe("openInfo", () => {
   it("treats a row from before revisions as revision 0", async () => {
     const t = setup();
     const { as, userId } = await signIn(t);
@@ -161,7 +186,62 @@ describe("older writers", () => {
 
   it("keeps openInfo free of note text", async () => {
     const { as } = await signIn(setup());
-    await as.mutation(api.notes.syncNote, { noteId: NOTE, content: "private", updatedAt: 1 });
+    await as.mutation(api.notes.uploadNote, { noteId: NOTE, content: "private", updatedAt: 1, baseRevision: null });
     expect(JSON.stringify(await as.query(api.collab.openInfo, { noteId: NOTE }))).not.toContain("private");
+  });
+});
+
+describe("account note list", () => {
+  const upload = (as: Owner, noteId: string, content: string, updatedAt: number) =>
+    as.mutation(api.notes.uploadNote, { noteId, content, updatedAt, baseRevision: null });
+  const heads = async (as: Owner) =>
+    (await as.query(api.notes.listUserNotes, {}))?.notes.map(({ noteId, head }) => [noteId, head]);
+
+  it("lists only the signed-in account's notes, and nothing when signed out", async () => {
+    const t = setup();
+    const first = await signIn(t, "First");
+    const second = await signIn(t, "Second");
+    await upload(first.as, NOTE, "first account", 1);
+    expect(await first.as.query(api.notes.listUserNotes, {})).toMatchObject({ account: first.userId });
+    expect(await second.as.query(api.notes.listUserNotes, {})).toEqual({ account: second.userId, notes: [] });
+    expect(await t.query(api.notes.listUserNotes, {})).toBeNull();
+  });
+
+  it("follows every kind of write to a note", async () => {
+    const { as } = await signIn(setup());
+    // Whole-note uploads, first and following.
+    await upload(as, NOTE, "old tab", 1);
+    await as.mutation(api.notes.uploadNote, { noteId: NOTE, content: "old tab again", updatedAt: 2, baseRevision: 1 });
+    expect(await heads(as)).toEqual([[NOTE, "old tab again"]]);
+
+    // Connecting a note, then editing it live.
+    const { epoch } = await enableNote(as, "Note000002", "connected");
+    const client = new TestClient(as, "Note000002", epoch, "c_tab_one_0001", "connected");
+    const edit = client.change({ from: 9, insert: " and edited" });
+    expect((await client.push([edit])).status).toBe("ok");
+    expect(await heads(as)).toEqual([
+      ["Note000002", "connected and edited"],
+      [NOTE, "old tab again"],
+    ]);
+
+    // Deleting, a connected note and an ordinary one.
+    await as.mutation(api.collab.deleteCloudNote, { noteId: "Note000002" });
+    expect(await heads(as)).toEqual([[NOTE, "old tab again"]]);
+    await as.mutation(api.collab.deleteCloudNote, { noteId: NOTE });
+    expect(await heads(as)).toEqual([]);
+  });
+
+  it("fills in notes stored before listings existed", async () => {
+    const t = setup();
+    const { as, userId } = await signIn(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("notes", { userId, noteId: NOTE, content: "from before", updatedAt: 1 });
+      await ctx.db.insert("notes", { userId, noteId: "Note000002", content: "deleted", updatedAt: 2, deletedAt: 3 });
+    });
+    expect(await heads(as)).toEqual([]);
+    await t.mutation(internal.notes.backfillListings, {});
+    expect(await heads(as)).toEqual([[NOTE, "from before"]]);
+    await t.mutation(internal.notes.backfillListings, {});
+    expect(await heads(as)).toEqual([[NOTE, "from before"]]);
   });
 });

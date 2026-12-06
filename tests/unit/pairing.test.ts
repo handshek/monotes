@@ -3,7 +3,7 @@ import { z } from "zod";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { MAX_CONNECTIONS_PER_USER, MAX_PENDING_PAIRINGS } from "../../convex/lib/agentAuth";
-import { agentFetch, createAgent, enableNote, setup, signIn, type Backend, type Owner } from "./backend-helpers";
+import { agentFetch, createAgent, enableNote, setup, signIn, viaProxy, type Backend, type Owner } from "./backend-helpers";
 
 const NOTE = "Pair000001";
 const OTHER_NOTE = "Pair000002";
@@ -33,7 +33,7 @@ async function created(owner: Owner, options: Parameters<typeof startPairing>[1]
 async function redeem(t: Backend, code: string) {
   const response = await t.fetch("/agent/v1/pair", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: viaProxy({ "Content-Type": "application/json" }),
     body: JSON.stringify({ code }),
   });
   return { status: response.status, text: await response.text(), type: response.headers.get("Content-Type") };
@@ -374,6 +374,20 @@ describe("pairing an agent", () => {
     expect((await startPairing(owner)).status).toBe("too_many_pending");
   });
 
+  it("ignores a pairing code sent straight to the backend, so the code still works through the proxy", async () => {
+    const { t, owner } = await sharedNote();
+    const pairing = await created(owner);
+    const direct = await t.fetch("/agent/v1/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: pairing.code }),
+    });
+    expect(direct.status).toBe(403);
+    expect(await direct.text()).not.toContain("mna_");
+    expect(await pairingState(owner, pairing.pairingId)).toBe("waiting");
+    expect((await redeem(t, pairing.code)).status).toBe(200);
+  });
+
   it("refuses a non-canonical or unsafe site, malformed codes and oversized bodies", async () => {
     const { t, owner } = await sharedNote();
     for (const siteOrigin of ["http://evil.example", "https://a.example/path", "https://user@a.example", "https://a.example:99999"]) {
@@ -382,11 +396,11 @@ describe("pairing an agent", () => {
     expect((await redeem(t, "mnp_short")).status).toBe(400);
     const big = await t.fetch("/agent/v1/pair", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: viaProxy({ "Content-Type": "application/json" }),
       body: JSON.stringify({ code: "x".repeat(4000) }),
     });
     expect(big.status).toBe(413);
-    expect((await t.fetch("/agent/v1/pair", { method: "GET" })).status).toBe(405);
+    expect((await t.fetch("/agent/v1/pair", { method: "GET", headers: viaProxy() })).status).toBe(405);
   });
 
   it("describes manual keys honestly: unused, then used once they make a request", async () => {

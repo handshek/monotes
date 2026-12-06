@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import CodeMirror, { EditorSelection } from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorView, keymap } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
-import { vim } from "@replit/codemirror-vim";
 import { toast } from "@/components/sodium/ui/toast";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
 import { Unauthenticated } from "convex/react";
@@ -16,6 +15,7 @@ import { getNote } from "@/lib/local-notes";
 import { useUploadQueue, useUploadStatus } from "@/contexts/upload-queue-context";
 import { keepCursorOnCloudText } from "@/lib/cloud-text-extension";
 import { escapeThenTabLeaves, TAB_FOCUS_HINT, TAB_FOCUS_HINT_ID } from "@/lib/editor-tab-focus";
+import { startInsertWhenEmpty, vimWithMode, type VimMode } from "@/lib/vim-mode";
 import NotesMetadataBar from "./notes-metadata-bar";
 import RecoveryNotice from "./recovery-notice";
 import WelcomeDialog from "./welcome-dialog";
@@ -38,6 +38,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
   const router = useRouter();
   const { settings } = useEditorSettings();
   const { triggerDistraction } = useDistractionFree();
+  const [vimMode, setVimMode] = useState<VimMode>("normal");
 
   // The text is safe once it's on this device, so saving never waits on the cloud.
   const saveAndSync = useCallback(async () => {
@@ -79,8 +80,8 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
 
   // Built in the browser only: the placeholder is a DOM element (see notePlaceholder).
   const emptyPlaceholder = useMemo(
-    () => (typeof document === "undefined" ? "Start typing" : notePlaceholder()),
-    [],
+    () => (typeof document === "undefined" ? "Start typing" : notePlaceholder(settings.vimMode)),
+    [settings.vimMode],
   );
 
   const extensions = useMemo(() => {
@@ -95,7 +96,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
     ];
 
     if (settings.vimMode) {
-      exts.push(vim());
+      exts.push(...vimWithMode(setVimMode));
     }
 
     return exts;
@@ -145,6 +146,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
           uploadStatus={uploadStatus}
           noteId={noteId}
           prepareConnect={prepareConnect}
+          vimMode={settings.vimMode ? vimMode : undefined}
         />
         {saveError && (
           <Alert status="fail" className="mb-4">
@@ -180,6 +182,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
               selection: EditorSelection.cursor(pos),
               effects: EditorView.scrollIntoView(pos, { y: "center" }),
             });
+            startInsertWhenEmpty(view);
           }}
         />
       </div>
