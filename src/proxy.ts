@@ -1,19 +1,38 @@
 import {
   convexAuthNextjsMiddleware as convexAuthNextjsProxy,
   createRouteMatcher,
-  nextjsMiddlewareRedirect,
 } from "@convex-dev/auth/nextjs/server";
 import { NextResponse, type NextRequest } from "next/server";
 import { contentSecurityPolicy, createNonce } from "@/lib/security-headers";
+import { RETURNING_COOKIE } from "@/lib/returning-visitor";
+import { safeReturnPath } from "@/lib/signin-redirect";
+
+// Replaces the whole path and query: Convex Auth's nextjsMiddlewareRedirect
+// keeps the request's query, which would carry ?redirectTo= along. `path` is
+// always a path on this site: a literal, or a value safeReturnPath kept.
+function redirect(request: NextRequest, path: string) {
+  const url = request.nextUrl.clone();
+  const target = new URL(path, url);
+  url.pathname = target.pathname;
+  url.search = target.search;
+  return NextResponse.redirect(url);
+}
 
 const isSignInPage = createRouteMatcher(["/signin"]);
+const isHome = createRouteMatcher(["/"]);
 
 // Every page is open to signed-out visitors; the proxy keeps the auth session
 // fresh and sends signed-in people away from the sign-in page.
 export default convexAuthNextjsProxy(
   async (request, { convexAuth }) => {
+    // Send signed-in people on to where sign-in would have taken them.
     if (isSignInPage(request) && (await convexAuth.isAuthenticated())) {
-      return nextjsMiddlewareRedirect(request, "/");
+      return redirect(request, safeReturnPath(request.nextUrl.searchParams.get("redirectTo")) ?? "/");
+    }
+    // A browser that has never used the app and isn't signed in gets the
+    // landing page at `/`; everyone else gets their notes.
+    if (isHome(request) && !request.cookies.has(RETURNING_COOKIE) && !(await convexAuth.getToken())) {
+      return withContentSecurityPolicy(request, new URL("/about", request.url));
     }
     return withContentSecurityPolicy(request);
   },
@@ -24,7 +43,8 @@ export default convexAuthNextjsProxy(
 
 // Next.js reads the nonce from the request's policy header and puts it on
 // its own scripts; the root layout reads x-nonce for the theme script.
-function withContentSecurityPolicy(request: NextRequest) {
+// With rewriteTo, the response serves that page in place of the requested one.
+function withContentSecurityPolicy(request: NextRequest, rewriteTo?: URL) {
   const nonce = createNonce();
   const policy = contentSecurityPolicy({
     nonce,
@@ -35,7 +55,9 @@ function withContentSecurityPolicy(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.set("x-nonce", nonce);
   headers.set("Content-Security-Policy", policy);
-  const response = NextResponse.next({ request: { headers } });
+  const response = rewriteTo
+    ? NextResponse.rewrite(rewriteTo, { request: { headers } })
+    : NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", policy);
   return response;
 }

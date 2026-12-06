@@ -3,7 +3,8 @@ import { capture, editor, waitForStoredContent } from "./notes-helpers";
 
 test("a newcomer's first words land in the note after the welcome dialog closes", async ({ page, isMobile }, testInfo) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Create new note", exact: true }).click();
+  // A newcomer lands on the landing page and starts a note from it.
+  await page.getByRole("link", { name: "Start a note (no sign-up)", exact: true }).first().click();
   const welcome = page.getByRole("dialog", { name: "Welcome to Monotes" });
   await expect(welcome).toBeVisible();
   await welcome.getByRole("button", { name: "Start writing", exact: true }).click();
@@ -28,7 +29,8 @@ test("a newcomer's first words land in the note after the welcome dialog closes"
 
 test("the welcome dialog shows once per device", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Create new note", exact: true }).click();
+  // A newcomer lands on the landing page and starts a note from it.
+  await page.getByRole("link", { name: "Start a note (no sign-up)", exact: true }).first().click();
   const welcome = page.getByRole("dialog", { name: "Welcome to Monotes" });
   await welcome.press("Escape");
   await expect(welcome).toBeHidden();
@@ -44,7 +46,8 @@ test("a note with text opens in Normal mode", async ({ page, isMobile }) => {
   test.skip(isMobile, "Vim is off on touch devices");
   await page.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
   await page.goto("/");
-  await page.getByRole("button", { name: "Create new note", exact: true }).click();
+  // A newcomer lands on the landing page and starts a note from it.
+  await page.getByRole("link", { name: "Start a note (no sign-up)", exact: true }).first().click();
   await expect(editor(page)).toBeFocused();
   await page.keyboard.type("Kept line.");
   const mode = page.getByRole("status", { name: "Vim mode", exact: true });

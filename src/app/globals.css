@@ -1,6 +1,12 @@
 /* App rules that sit beside Sodium (src/components/sodium/styles.css): the
    editor's container and its Vim cursors. Colours come from Sodium's roles. */
 
+/* Sodium ships no preflight and scopes its utilities inside .sodium, so the
+   body's default margin needs resetting here. */
+body {
+  margin: 0;
+}
+
 /* Container query context for the editor */
 .cm-container {
   container-type: inline-size;
