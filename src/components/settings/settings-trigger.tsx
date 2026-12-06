@@ -21,13 +21,9 @@ import {
   SheetTitle,
 } from "@/components/sodium/ui/sheet";
 import { SettingsContent } from "./settings-content";
+import { editorFocusTarget } from "@/lib/editor-focus";
 
 const DESCRIPTION = "Customize your settings here.";
-
-// When settings close, focus goes back to the note being edited rather than to this button.
-function editorFocusTarget() {
-  return document.querySelector<HTMLElement>(".cm-editor .cm-content") ?? true;
-}
 
 export default function SettingsTrigger() {
   const [open, setOpen] = useState(false);
@@ -38,7 +34,7 @@ export default function SettingsTrigger() {
       <Button
         variant="ghost"
         size="icon"
-        aria-label="settings"
+        aria-label="Settings"
         onClick={() => setOpen(true)}
       >
         <Icon icon={Settings} />

@@ -146,7 +146,7 @@ export default function NotesSearchList() {
             <ItemGroup variant="plain">
               {visibleNotes.map((note) => {
                 const { title, preview, titleMatch, snippet } = summarizeSearchResult(note.content, debouncedQuery, 40);
-                const wordCount = getWordCount(note.content);
+                const wordCount = note.words ?? getWordCount(note.content);
                 return (
                   <Item key={note.id} className="items-start py-3">
                     <ItemContent>

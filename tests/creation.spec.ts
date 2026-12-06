@@ -5,8 +5,7 @@ test("the direct new-note route creates exactly one durable note", async ({ page
   await page.goto("/new");
   const welcome = page.getByRole("dialog", { name: "Welcome to Monotes" });
   await expect(welcome).toBeVisible();
-  await welcome.getByRole("checkbox", { name: "Do not show again" }).check();
-  await welcome.getByRole("button", { name: "Okay", exact: true }).click();
+  await welcome.getByRole("button", { name: "Start writing", exact: true }).click();
   await expect(editor(page)).toBeVisible();
   const notePath = new URL(page.url()).pathname;
   expect(notePath).not.toBe("/new");

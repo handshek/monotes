@@ -90,3 +90,29 @@ test("search filters local notes offline and opens a result with keyboard or tou
   await expect(editor(page)).toHaveText("Morning atlasA copper canyon destination.");
   await waitForStoredContent(page, currentId, "Current notebook. Keep this thought.");
 });
+
+for (const opener of ["click", "shortcut"] as const) {
+  test(`search opened by ${opener} returns focus to the Search button after the sidebar is rebuilt`, async ({ page, isMobile }) => {
+    test.skip(isMobile, "The desktop sidebar is rebuilt when the window crosses the phone breakpoint.");
+    await createNote(page);
+    const searchButton = page.getByRole("button", { name: "Search", exact: true });
+    if (opener === "click") {
+      await searchButton.click();
+    } else {
+      await searchButton.focus();
+      await page.keyboard.press("ControlOrMeta+k");
+    }
+    const dialog = page.getByRole("dialog", { name: "Search notes", exact: true });
+    await expect(dialog).toBeVisible();
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 600, height: desktop.height });
+    // The open dialog makes the page inert, which hides it from role queries. Only the phone layout has this button.
+    const phoneToggle = page.locator("nav").getByRole("button", { name: "Toggle sidebar", exact: true, includeHidden: true });
+    await expect(phoneToggle).toBeAttached();
+    await page.setViewportSize(desktop);
+    await expect(phoneToggle).not.toBeAttached();
+    await dialog.getByRole("combobox", { name: "Search notes", exact: true }).press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(searchButton).toBeFocused();
+  });
+}
