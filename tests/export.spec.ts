@@ -46,7 +46,7 @@ test("exports every note as Markdown files in one zip", async ({ page }, testInf
   });
 });
 
-test("downloads one note as Markdown from its sidebar menu", async ({ page, isMobile }) => {
+test("downloads one note as Markdown from its sidebar menu", async ({ page, isMobile, browserName }) => {
   await writeNote(page, "# Trip to Lisbon\n\nBook flights");
   await openSidebar(page, isMobile);
   const row = page.locator('[data-slot="item"]', { has: page.getByRole("link", { name: /^Trip to Lisbon/ }) });
@@ -56,6 +56,8 @@ test("downloads one note as Markdown from its sidebar menu", async ({ page, isMo
     page.waitForEvent("download"),
     page.getByRole("menuitem", { name: "Download as Markdown" }).click(),
   ]);
-  expect(download.suggestedFilename()).toBe("Trip to Lisbon.md");
+  // WebKit on Linux swaps the spaces in a download's name for underscores; the app names it "Trip to Lisbon.md".
+  const name = download.suggestedFilename();
+  expect(browserName === "webkit" && process.platform === "linux" ? name.replaceAll("_", " ") : name).toBe("Trip to Lisbon.md");
   expect(await readFile(await download.path(), "utf8")).toBe("# Trip to Lisbon\n\nBook flights");
 });
