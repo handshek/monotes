@@ -1,45 +1,106 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Frame, FrameHeader, FrameTitle, FrameValue } from "@/components/sodium/ui/frame";
-import { DataList, DataListItem, DataListLabel, DataListValue } from "@/components/sodium/ui/data-list";
 import ThemeToggeler from "@/components/theme-toggeler";
+import { CONTACT_EMAIL } from "@/config/site";
+import { SITE_DESCRIPTION as SUMMARY, SITE_PROMISE as PROMISE } from "@/lib/site";
+import { AsciiField } from "./ascii-field";
+import { Band, Column, Junction } from "./band";
 import { DemoVideo } from "./demo-video";
 import { LinkButton } from "./link-button";
+import { LiveNote } from "./live-note";
 import { ReturningCheck } from "./returning-check";
-import { SITE_DESCRIPTION as SUMMARY, SITE_PROMISE as PROMISE } from "@/lib/site";
-
-// Replace with the real feedback address before launch.
-const FEEDBACK_CONTACT = "[contact email]";
+import { VimKeys } from "./vim-keys";
 
 // The root layout's title and description already describe this page; it is the landing page at `/`.
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
+const facts = [
+  { label: "To start", value: "No account" },
+  { label: "Keys", value: "Vim, on by default" },
+  { label: "Offline", value: "Starts and edits" },
+  { label: "Agents", value: "Claude Code, Codex, Cursor" },
+];
+
+const PLAN_FILE = `you ──save──▶ PLAN.md ◀──save── agent
+                 │
+          last save wins
+       which lines changed?`;
+
+const LIVE_NOTE = `you ───type─────┐
+                ├──▶ release-plan.md
+agent ─replace──┘      merged · v42
+                       labelled · restorable`;
+
 const steps = [
   {
     title: "Allow agents on a note",
-    body: "Sign in, open the note and choose Agent access. Monotes stores that one note in your account and switches it to live editing. Your other notes stay where they are.",
+    body: "Sign in with Google, open the note and choose Agent access. Only that note goes live; the rest stay put.",
+    code: "Agent access → Allow",
   },
   {
-    title: "Paste the setup message into your agent",
-    body: "Pick Claude Code, Codex or Cursor and whether it can read or edit. Monotes writes a message with a code that works once, for 10 minutes. Your agent uses it to save its own access file, then reads the note. Nothing to install or restart.",
+    title: "Paste the setup message",
+    body: "Pick your agent and whether it can edit. The message carries a code that works once, for 10 minutes. Nothing to install.",
+    code: "setup code · once · 10 min",
   },
   {
-    title: "Keep typing while its edits land",
-    body: "Its edits appear in your editor, highlighted under its name. Changes lists every agent edit and saved version, and you can restore any of them.",
+    title: "Keep typing",
+    body: "Its edits land in your editor under its name while you write. Every one is a version you can restore.",
+    code: "[claude-code] merged",
   },
 ];
 
-const merges = [
+const features: { title: string; body: string; art: string }[] = [
   {
-    agent: "Changes text you haven't touched since it read the note",
-    result: "Merges with your typing",
+    title: "Vim that is really Vim",
+    body: "Motions, counts, visual block, registers and :w, with a block cursor in a font where every character is the same width. Off in Settings if you prefer.",
+    art: `## Rollout
+- Beta for 50█people
+──────────────────────────
+NORMAL   ciw  dap  <C-v>  :w`,
   },
   {
-    agent: "Changes text you edited after it read the note",
-    result: "Refused; the agent reads the note again",
+    title: "Edits merge, stale ones bounce",
+    body: "An agent edit that misses your recent typing merges. One that hits text you just changed is refused, and the agent reads the note again.",
+    art: `agent edits untouched text
+  └──▶ merged with your typing
+agent edits text you changed
+  └──▶ refused · reads again`,
+  },
+  {
+    title: "Every change kept",
+    body: "Changes lists each agent edit and saved version with who made it. Restore any of them in one step.",
+    art: `v43  you          :w
+v42  claude-code  ## Testing
+v41  you          ## Rollout
+──────────────────────────
+restore v42 ←`,
+  },
+  {
+    title: "Yours before it's anyone's",
+    body: "Notes save in this browser with no sign-up. Sign in only to sync a note across devices or to connect an agent.",
+    art: `this browser
+┌────────────────────┐
+│ ■■■■■■■■□□  notes  │  ✓ no account
+└────────────────────┘  ✓ no server`,
+  },
+  {
+    title: "Works on a plane",
+    body: "After one visit, Monotes starts and edits offline. Synced notes catch up when you're back.",
+    art: `online   ▂▄▆█  ──▶ synced
+offline  ____  ──▶ keep typing
+online   ▂▄▆█  ──▶ caught up`,
+  },
+  {
+    title: "Find it, read it",
+    body: "Search every note with Cmd K. Preview renders the Markdown: tables, task lists, code and links you can open.",
+    art: `search ─ rollo█
+  release-plan.md  ## Rollout
+  q3-review.md     rollout dates
+──────────────────────────
+- [x] tables  - [x] tasks`,
   },
 ];
 
@@ -47,39 +108,36 @@ const faqs: { question: string; answer: ReactNode }[] = [
   {
     question: "Why not a PLAN.md in my repo?",
     answer:
-      "A file works when you and the agent take turns. In Monotes you keep typing in the same note while the agent edits it. Edits that don't touch your changes merge, and each one is labelled and saved as a version you can restore. The note isn't tied to one repo or branch either, so an agent you've given access can open it from any project. If taking turns in a file suits you, keep the file.",
-  },
-  {
-    question: "Is it encrypted?",
-    answer:
-      "Not end to end. Local only notes never leave your device; they live in this browser's storage. Synced notes and notes you allow agents on are stored on Monotes's Convex backend, where they are not end-to-end encrypted.",
+      "A file works when you take turns. Here you keep typing while the agent edits, and its edits are labelled and restorable. The note isn't tied to one repo or branch, so a connected agent can open it from any project.",
   },
   {
     question: "Which agents work?",
     answer:
-      "Coding agents that follow written instructions and make web requests from a terminal, such as Claude Code, Codex (desktop or CLI) and Cursor. Ordinary chat apps don't. Monotes doesn't run, sign in to or message your agent; you keep giving it instructions in its own window.",
+      "Coding agents that follow written instructions and make web requests from a terminal: Claude Code, Codex and Cursor. Monotes never runs or messages your agent; you keep talking to it in its own window.",
   },
   {
     question: "Do I need an account?",
+    answer: "Not to write. Sign in with Google to sync a note across devices or to let an agent work on it.",
+  },
+  {
+    question: "Is it encrypted?",
     answer:
-      "Not to write. Notes save in this browser with no sign-up. Sign in with Google to sync a note across devices or to let an agent work on it.",
+      "Not end to end. Local only notes never leave your device. Synced and connected notes are stored on Monotes's backend, where they are not end-to-end encrypted.",
   },
   {
     question: "Do I have to use Vim?",
-    answer:
-      "No. Vim keys are on by default with a keyboard; turn them off in Settings under Editor. Touch devices use ordinary text input.",
+    answer: "No. Turn it off in Settings under Editor. Touch devices use ordinary text input.",
   },
-];
-
-const limits = [
-  { label: "Synced or connected note length", value: "200,000 characters" },
-  { label: "Cloud storage", value: "1,000 notes and 10 million characters per account" },
-  { label: "Agent key requests", value: "120 a minute" },
-  { label: "Connected agents", value: "20 per account" },
-  { label: "Setup codes", value: "5 waiting, 30 an hour" },
-  { label: "Edit history", value: "Kept in full for 30 days; older saved versions thinned to one a day, removed after a year" },
-  { label: "Offline", value: "Edit offline once loaded; starting offline isn't supported" },
-  { label: "Local only notes", value: "Clearing this site's data deletes them" },
+  {
+    question: "What are the limits?",
+    answer: (
+      <>
+        A synced or connected note holds 200,000 characters; an account holds 1,000 notes. Up to 20 connected agents.
+        Full edit history for 30 days, then one saved version a day for a year. Clearing this site&apos;s data deletes
+        Local only notes.
+      </>
+    ),
+  },
 ];
 
 function StartLink() {
@@ -90,158 +148,254 @@ function StartLink() {
   );
 }
 
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+/* A band's heading row: the title on the left, a sentence on the right on wide screens. */
+function BandHead({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="flex scroll-mt-4 flex-col gap-6 border-t border-line py-12 md:py-16">
-      <h2 id={`${id}-title`} className="type-heading">
+    <div className="grid gap-3 p-6 md:grid-cols-2 md:gap-8 md:p-10">
+      <h2 id={id} className="type-title text-balance">
         {title}
       </h2>
+      {children && <p className="max-w-measure self-end type-body text-text-2">{children}</p>}
+    </div>
+  );
+}
+
+/* Cells joined by 1px rules: the line colour shows through a 1px gap between page-coloured cells. */
+const ruledGrid = "grid gap-px border-t border-line bg-line";
+
+function Art({ children }: { children: string }) {
+  return (
+    <pre aria-hidden="true" className="overflow-hidden type-code-sm whitespace-pre text-text-2">
       {children}
-    </section>
+    </pre>
   );
 }
 
 export default function LandingPage() {
   return (
-    <div className="min-h-dvh bg-page text-text-1">
+    <div className="min-h-dvh overflow-x-clip bg-page text-text-1">
       <ReturningCheck />
-      <header className="border-b border-line">
-        <div className="mx-auto flex w-full max-w-240 items-center justify-between gap-2 px-4 py-2 md:px-8">
+      <header className="px-3 md:px-6">
+        <Column className="flex h-14 items-center justify-between gap-2 px-4 md:px-6">
           <Link href="/" className="type-code text-text-1">
-            Monotes
+            monotes<span aria-hidden="true">█</span>
           </Link>
-          <div className="flex items-center gap-1">
+          <nav aria-label="Landing page" className="flex items-center gap-1">
+            <Link href="#how-it-works" className="hidden px-3 type-label-sm text-text-2 hover:text-text-1 md:inline">
+              How it works
+            </Link>
+            <Link href="/agents" className="hidden px-3 type-label-sm text-text-2 hover:text-text-1 md:inline">
+              Agent docs
+            </Link>
             <LinkButton href="/signin" variant="ghost">
               Sign in
             </LinkButton>
             <ThemeToggeler />
-          </div>
-        </div>
+          </nav>
+        </Column>
       </header>
 
-      <main className="mx-auto w-full max-w-240 px-4 md:px-8">
-        <section aria-labelledby="hero-title" className="flex flex-col gap-6 py-12 md:py-20">
-          <h1 id="hero-title" className="max-w-measure type-title md:type-display">
-            {PROMISE}
-          </h1>
-          <p className="max-w-measure type-body text-text-2">{SUMMARY}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <StartLink />
-            <LinkButton href="#demo" variant="secondary" size="lg">
-              See an agent edit live
-            </LinkButton>
-          </div>
-          <p className="max-w-measure type-caption text-text-2">
-            Free during the beta. Writing needs no account; syncing and agent access need a Google sign-in.
-          </p>
-        </section>
-
-        <Section id="demo" title="See an agent edit live">
-          <Frame>
-            <FrameHeader>
-              <FrameTitle aria-level={3} className="type-code">
-                Release plan
-              </FrameTitle>
-              <FrameValue meta>Recorded from the test suite</FrameValue>
-            </FrameHeader>
-            <DemoVideo />
-          </Frame>
-          <p className="max-w-measure type-body-sm text-text-2">
-            A person types in Vim at the end of the note while Claude Code replaces the Testing section. The edit merges
-            with the typing and is highlighted under the agent&apos;s name. Playwright recorded this from the app&apos;s
-            collaboration test against a local backend, with the agent played by requests to the agent API.
-          </p>
-        </Section>
-
-        <Section id="problem" title="Your plan and your agent drift apart">
-          <div className="flex max-w-measure flex-col gap-4 type-body text-text-2">
-            <p>
-              You write a plan, hand it to a coding agent, and the work moves on without it. A plan pasted into chat is
-              out of date the moment either of you changes it.
-            </p>
-            <p>
-              Point the agent at a file instead and you take turns. Whoever saves last can overwrite the other, and
-              nothing tells you which lines the agent changed.
-            </p>
-          </div>
-        </Section>
-
-        <Section id="how-it-works" title="How it works">
-          <ol className="frame grid md:grid-cols-3">
-            {steps.map((step, index) => (
-              <li
-                key={step.title}
-                className="flex gap-3 p-inset not-first:border-t not-first:border-line md:not-first:border-t-0 md:not-first:border-s"
-              >
-                <span aria-hidden="true" className="type-code text-text-2">
-                  {index + 1}
-                </span>
-                <div className="flex min-w-0 flex-col gap-2">
-                  <h3 className="type-heading-sm">{step.title}</h3>
-                  <p className="type-body-sm text-text-2">{step.body}</p>
+      <main>
+        <Band index="01" aria-labelledby="hero-title">
+          <div className="flex flex-col gap-6 px-6 py-12 md:px-10 md:py-20">
+            <h1 id="hero-title" className="type-title text-balance md:type-display">
+              {PROMISE}
+            </h1>
+            <div className="flex items-end justify-between gap-8">
+              <div className="flex flex-col gap-6">
+                <p className="max-w-measure type-body text-text-2">{SUMMARY}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StartLink />
+                  <LinkButton href="#demo" variant="secondary" size="lg">
+                    See an agent edit live
+                  </LinkButton>
                 </div>
+                <p className="type-caption text-text-3">Notes stay in this browser until you choose to sync one.</p>
+              </div>
+              <div className="hidden lg:block">
+                <VimKeys />
+              </div>
+            </div>
+          </div>
+        </Band>
+
+        <Band aria-label="A note being edited by a person and an agent">
+          <LiveNote />
+        </Band>
+
+        <Band aria-label="At a glance">
+          <dl className="grid grid-cols-2 gap-px bg-line md:grid-cols-4">
+            {facts.map((fact) => (
+              <div key={fact.label} className="flex flex-col gap-1 bg-page px-4 py-4 md:px-6">
+                <dt className="type-micro text-text-3">{fact.label}</dt>
+                <dd className="type-code-sm text-text-1">{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Band>
+
+        <Band index="02" aria-labelledby="turns-title">
+          <BandHead id="turns-title" title="Stop taking turns with your agent">
+            A plan in chat goes stale the moment either of you changes it. A plan file makes you take turns, and whoever
+            saves last wins.
+          </BandHead>
+          <div className={`${ruledGrid} md:grid-cols-2`}>
+            <figure className="flex flex-col gap-4 bg-page p-6 md:p-10">
+              <figcaption className="flex flex-col gap-1">
+                <span className="type-label-sm text-text-3">A plan file</span>
+                <span className="type-body-sm text-text-2">You save, it saves, one of you loses an edit.</span>
+              </figcaption>
+              <Art>{PLAN_FILE}</Art>
+            </figure>
+            <figure className="flex flex-col gap-4 bg-page p-6 md:p-10">
+              <figcaption className="flex flex-col gap-1">
+                <span className="type-label-sm text-text-1">A Monotes note</span>
+                <span className="type-body-sm text-text-2">You both type. Its edits merge with yours, under its name.</span>
+              </figcaption>
+              <Art>{LIVE_NOTE}</Art>
+            </figure>
+          </div>
+        </Band>
+
+        <Band index="03" id="how-it-works" aria-labelledby="how-title" className="scroll-mt-4">
+          <BandHead id="how-title" title="Connect an agent in a minute">
+            One note at a time, from the agent you already use. Nothing to install or restart.
+          </BandHead>
+          <ol className={`${ruledGrid} md:grid-cols-3`}>
+            {steps.map((step, index) => (
+              <li key={step.title} className="relative flex flex-col gap-3 bg-page p-6 md:p-8">
+                {index > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 left-1/2 flex -translate-x-1/2 -translate-y-1/2 bg-page px-1 type-code-sm text-text-3 md:top-1/2 md:left-0"
+                  >
+                    <span className="md:hidden">↓</span>
+                    <span className="hidden md:inline">→</span>
+                  </span>
+                )}
+                <span className="type-code text-text-3">0{index + 1}</span>
+                <h3 className="type-heading-sm">{step.title}</h3>
+                <p className="type-body-sm text-text-2">{step.body}</p>
+                <code className="mt-auto w-fit border border-line bg-well px-2 py-1 type-code-sm text-text-1">{step.code}</code>
               </li>
             ))}
           </ol>
-          <Frame aria-labelledby="merge-title">
-            <FrameHeader>
-              <FrameTitle id="merge-title" aria-level={3}>How an agent edit meets your typing</FrameTitle>
-            </FrameHeader>
-            <dl className="grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              {merges.map((merge) => (
-                <div
-                  key={merge.agent}
-                  className="col-span-full grid gap-1 p-inset not-first:border-t not-first:border-line md:grid-cols-subgrid md:gap-6"
-                >
-                  <dt className="type-body-sm text-text-1">{merge.agent}</dt>
-                  <dd className="type-body-sm text-text-2">{merge.result}</dd>
-                </div>
-              ))}
-            </dl>
-          </Frame>
-        </Section>
+        </Band>
 
-        <Section id="questions" title="Questions">
-          <div className="flex flex-col">
+        <Band index="04" aria-labelledby="features-title">
+          <BandHead id="features-title" title="A notepad first, an agent's notepad too" />
+          <ul className={`${ruledGrid} md:grid-cols-2 lg:grid-cols-3`}>
+            {features.map((feature) => (
+              <li key={feature.title} className="flex flex-col gap-5 bg-page p-6 md:p-8">
+                {/* Five lines tall at most, so every title in a row starts at the same height. */}
+                <div className="min-h-20">
+                  <Art>{feature.art}</Art>
+                </div>
+                <div className="flex flex-col gap-2 border-t border-line-faint pt-5">
+                  <h3 className="type-heading-sm">{feature.title}</h3>
+                  <p className="type-body-sm text-text-2">{feature.body}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Band>
+
+        <Band index="05" id="demo" aria-labelledby="demo-title" className="scroll-mt-4">
+          <BandHead id="demo-title" title="See an agent edit live">
+            A person types in Vim at the end of the note while Claude Code replaces the Testing section. Recorded by the
+            app&apos;s own collaboration test.
+          </BandHead>
+          <div className="border-t border-line">
+            <DemoVideo />
+          </div>
+        </Band>
+
+        <Band index="06" id="questions" aria-labelledby="questions-title" className="scroll-mt-4">
+          <BandHead id="questions-title" title="Questions" />
+          <div className={`${ruledGrid} md:grid-cols-2`}>
             {faqs.map((faq) => (
-              <div key={faq.question} className="flex flex-col gap-2 border-t border-line-faint py-5 first:border-t-0 first:pt-0">
+              <div key={faq.question} className="flex flex-col gap-2 bg-page p-6 md:p-8">
                 <h3 className="type-heading-sm">{faq.question}</h3>
-                <p className="max-w-measure type-body text-text-2">{faq.answer}</p>
+                <p className="type-body-sm text-text-2">{faq.answer}</p>
               </div>
             ))}
           </div>
-        </Section>
+        </Band>
 
-        <Section id="beta" title="Free while in beta">
-          <p className="max-w-measure type-body text-text-2">
-            Monotes costs nothing during the beta. These limits apply today.
-          </p>
-          <DataList variant="framed" aria-label="Beta limits">
-            {limits.map((limit) => (
-              <DataListItem key={limit.label}>
-                <DataListLabel>{limit.label}</DataListLabel>
-                <DataListValue prose>{limit.value}</DataListValue>
-              </DataListItem>
-            ))}
-          </DataList>
-          <div>
+        <Band index="07" aria-labelledby="start-title">
+          <div className="border-b border-line px-4 py-8 md:px-10 md:py-12">
+            <AsciiField />
+          </div>
+          <div className="flex flex-col items-start gap-6 p-6 md:flex-row md:items-center md:justify-between md:p-10">
+            <h2 id="start-title" className="type-title text-balance">
+              Write the plan. Let the agent help.
+            </h2>
             <StartLink />
           </div>
-        </Section>
+        </Band>
       </main>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex w-full max-w-240 flex-wrap items-center gap-x-6 gap-y-2 px-4 py-6 type-caption text-text-2 md:px-8">
-          <span className="text-text-1">Monotes</span>
-          <Link href="/privacy" className="underline underline-offset-4">
-            Privacy
-          </Link>
-          <Link href="/terms" className="underline underline-offset-4">
-            Terms
-          </Link>
-          <span>Feedback: {FEEDBACK_CONTACT}</span>
-        </div>
+      <footer className="border-y border-line px-3 md:px-6">
+        <Column>
+          <Junction />
+          <Junction edge="bottom" />
+          <div className="grid gap-px bg-line sm:grid-cols-3">
+            <div className="flex flex-col gap-3 bg-page p-6 md:p-8">
+              <span className="type-code text-text-1">
+                monotes<span aria-hidden="true">█</span>
+              </span>
+              <p className="type-caption text-text-2">A Vim notepad your coding agent can edit while you type.</p>
+            </div>
+            <FooterColumn title="Product">
+              <FooterLink href="/new">Start a note</FooterLink>
+              <FooterLink href="/signin">Sign in</FooterLink>
+              <FooterLink href="#how-it-works">How it works</FooterLink>
+            </FooterColumn>
+            <FooterColumn title="Agents">
+              <FooterLink href="/agents">Agent docs</FooterLink>
+              <FooterLink href="#demo">Watch the demo</FooterLink>
+              <FooterLink href="#questions">Questions</FooterLink>
+            </FooterColumn>
+          </div>
+          <div className="flex flex-col gap-2 border-t border-line p-6 type-caption text-text-2 md:px-8">
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Link href="/privacy" className="text-text-1 underline underline-offset-4">
+                Privacy
+              </Link>
+              <span aria-hidden="true" className="text-text-3">
+                |
+              </span>
+              <Link href="/terms" className="text-text-1 underline underline-offset-4">
+                Terms
+              </Link>
+              <span aria-hidden="true" className="text-text-3">
+                |
+              </span>
+              <span>Feedback: {CONTACT_EMAIL}</span>
+            </p>
+            <p className="text-text-3">© 2026 Monotes</p>
+          </div>
+        </Column>
       </footer>
     </div>
+  );
+}
+
+function FooterColumn({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-4 bg-page p-6 md:p-8">
+      <h2 className="w-fit type-label-sm text-text-1 underline underline-offset-4">{title}</h2>
+      <ul className="flex flex-col gap-2">{children}</ul>
+    </div>
+  );
+}
+
+function FooterLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <li>
+      <Link href={href} className="type-body-sm text-text-2 hover:text-text-1">
+        {children}
+      </Link>
+    </li>
   );
 }
