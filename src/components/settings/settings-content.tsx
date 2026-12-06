@@ -18,7 +18,7 @@ const SETTINGS_TAB_STORAGE_KEY = "monotes-settings-tab";
 
 const SETTINGS_TABS = [
   { value: "general", label: "General" },
-  { value: "appearance", label: "Appearance" },
+  { value: "appearance", label: "Theme" },
   { value: "editor", label: "Editor" },
   { value: "backup", label: "Backup" },
   { value: "account", label: "Account" },
