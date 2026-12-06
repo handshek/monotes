@@ -21,3 +21,82 @@
 .cm-editor .cm-content {
   caret-color: var(--caret);
 }
+
+/* == Touch ==
+   Rules for a phone that a mouse never notices. Sodium already keeps hover to
+   devices that hover and clears the tap flash on its own controls; these cover
+   the app's own surfaces. */
+
+:root {
+  /* The smallest target a fingertip hits reliably (Apple's HIG). Touch only. */
+  --touch-target: 44px;
+}
+
+/* No grey flash on links and rows Sodium doesn't own, and no double-tap zoom
+   wait before a tap lands. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+:where(a, button, [role="button"], label, summary) {
+  touch-action: manipulation;
+}
+
+/* A long note scrolls the page. Scrolling up past its top shouldn't pull to
+   refresh mid-sentence, and the sidebar list stops at its ends instead of
+   dragging the page behind it. (Not the editor's scroller: it scrolls only
+   sideways, and containing it would stop the page scrolling under a finger.) */
+html,
+body {
+  overscroll-behavior-y: none;
+}
+[data-slot="sidebar-content"] {
+  overscroll-behavior: contain;
+}
+
+/* Content clears the notch, the home indicator and, turned sideways, the
+   rounded corners. The insets are 0 until the viewport covers the display. */
+[data-slot="sidebar-inset"] {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+/* Each page fills the screen; the insets come out of that height, not on top of it. */
+[data-slot="sidebar-inset"] > * {
+  min-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+/* Beside the open sidebar the page is clear of the edge already. */
+[data-slot="sidebar"][data-state="expanded"] ~ [data-slot="sidebar-inset"] {
+  padding-inline-start: 0;
+}
+/* The top bar is fixed, so it takes the insets itself. */
+[data-slot="sidebar-inset"] nav {
+  padding-top: max(var(--space-2), env(safe-area-inset-top, 0px));
+  padding-inline: max(var(--space-2), env(safe-area-inset-left, 0px)) max(var(--space-2), env(safe-area-inset-right, 0px));
+}
+/* The sidebar: the drawer on a phone, the docked column on a phone turned sideways. */
+[data-sidebar="sidebar"] {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+[data-sidebar="sidebar"]:dir(ltr) {
+  padding-inline-start: env(safe-area-inset-left, 0px);
+}
+[data-sidebar="sidebar"]:dir(rtl) {
+  padding-inline-start: env(safe-area-inset-right, 0px);
+}
+
+@media (pointer: coarse) {
+  /* A phone zooms the page when a field under 16px takes focus. Sodium
+     raises its fields to 16px the same way; the note editor is raised here. */
+  .cm-editor {
+    font-size: max(16px, 1em);
+  }
+
+  /* The top bar's and the status bar's controls grow to a fingertip on
+     touch; a mouse keeps Sodium's density. */
+  [data-slot="sidebar-inset"] nav [data-slot="button"],
+  [data-slot="note-status-bar"] [data-slot="button"] {
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+  }
+}
