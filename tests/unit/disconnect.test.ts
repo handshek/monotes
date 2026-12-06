@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { api } from "../../convex/_generated/api";
 import { PURGE_BATCH } from "../../convex/lib/history";
-import { TestClient, agentFetch, createAgent, enableNote, setup, signIn, type Backend } from "./backend-helpers";
+import { TestClient, agentFetch, createAgent, enableNote, setup, signIn, viaProxy, type Backend } from "./backend-helpers";
 
 const NOTE = "Stop000001";
 const CLIENT = "c_tab_one_0001";
@@ -100,7 +100,7 @@ describe("stopping live editing", () => {
     await owner.mutation(api.collab.disconnect, { noteId: NOTE, epoch: enabled.epoch });
     const response = await t.fetch("/agent/v1/pair", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: viaProxy({ "Content-Type": "application/json" }),
       body: JSON.stringify({ code: pairing.code }),
     });
     expect(response.status).toBe(404);

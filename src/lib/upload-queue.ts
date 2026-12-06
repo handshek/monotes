@@ -1,6 +1,6 @@
 import { liveQuery } from "dexie";
 import { getDB, type NoteContent, type PendingUpload } from "@/lib/local-db";
-import { becomeLocalOnly, pullCloudText, recordUpload, resolveConflict } from "@/lib/local-notes";
+import { becomeLocalOnly, becomeSyncedAgain, pullCloudText, recordUpload, resolveConflict } from "@/lib/local-notes";
 import type { NoteCloud, UploadResult } from "@/lib/note-cloud";
 
 export interface UploadTiming {
@@ -11,18 +11,36 @@ export interface UploadTiming {
 
 const TIMING: UploadTiming = { debounceMs: 3_000, retryBaseMs: 5_000, retryMaxMs: 60_000 };
 
+/* Uploads the server refused for a reason retrying can't fix; a new edit tries again. */
+export type UploadRefusal = Extract<UploadResult["status"], "too_large" | "storage_full" | "invalid">;
+
+const REFUSAL_MESSAGES: Record<UploadRefusal, string> = {
+  too_large: "This note is over 200,000 characters. Shorten it to sync.",
+  storage_full: "Your cloud storage is full, so this note stays on this device.",
+  invalid: "This note can’t be synced.",
+};
+
+class UploadRefused extends Error {
+  constructor(readonly reason: UploadRefusal) {
+    super(REFUSAL_MESSAGES[reason]);
+  }
+}
+
 /* Where a Synced note's text stands. Synced only when the cloud holds this text. */
-export type UploadStatus = "synced" | "syncing" | "waiting" | "sign_in";
+export type UploadStatus = "synced" | "syncing" | "waiting" | "sign_in" | UploadRefusal;
 
-/* Runs a task while holding a note's lock. Resolves false if another tab holds it. */
-export type NoteLock = (noteId: string, task: () => Promise<void>) => Promise<boolean>;
+/*
+ * Runs a task while holding a note's lock. Resolves false if another tab
+ * holds it, or with `wait`, waits for that tab to finish.
+ */
+export type NoteLock = (noteId: string, task: () => Promise<void>, options?: { wait?: boolean }) => Promise<boolean>;
 
-const browserLock: NoteLock = async (noteId, task) => {
+const browserLock: NoteLock = async (noteId, task, options) => {
   if (!navigator.locks) {
     await task();
     return true;
   }
-  return navigator.locks.request(`monotes-upload:${noteId}`, { ifAvailable: true }, async (lock) => {
+  return navigator.locks.request(`monotes-upload:${noteId}`, { ifAvailable: !options?.wait }, async (lock) => {
     if (!lock) return false;
     await task();
     return true;
@@ -44,6 +62,7 @@ export class UploadQueue {
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private seen = new Map<string, number>();
   private failures = new Map<string, number>();
+  private refused = new Map<string, UploadRefusal>();
   private running = new Set<string>();
   private urgent = new Set<string>();
   // Requests from the open note that arrived before the session was confirmed.
@@ -61,7 +80,7 @@ export class UploadQueue {
       lock?: NoteLock;
       isOnline?: () => boolean;
       /* A note this device thought was Synced turned out to be deleted from the cloud. */
-      onDeletedElsewhere?: (noteId: string) => void;
+      onDeletedElsewhere?: (note: NoteContent) => void;
     } = {},
   ) {
     this.timing = { ...TIMING, ...options.timing };
@@ -72,7 +91,9 @@ export class UploadQueue {
 
   private lock: NoteLock;
   private isOnline: () => boolean;
-  private onDeletedElsewhere: (noteId: string) => void;
+  private onDeletedElsewhere: (note: NoteContent) => void;
+  // Notes this device is deleting from the cloud, whose deletion mustn't read as one from elsewhere.
+  private deleting = new Set<string>();
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -81,6 +102,8 @@ export class UploadQueue {
 
   statusOf = (noteId: string): UploadStatus => {
     if (!this.seen.has(noteId)) return "synced";
+    const refusal = this.refused.get(noteId);
+    if (refusal) return refusal;
     if (!this.isOnline() || this.failures.has(noteId)) return "waiting";
     return this.account ? "syncing" : "sign_in";
   };
@@ -137,6 +160,46 @@ export class UploadQueue {
     await this.apply(note, await this.cloud.upload(note, { baseRevision: note.cloudRevision ?? null, explicit: true }));
   }
 
+  /*
+   * Stop syncing: the note stays on this device as Local only and its cloud
+   * copy is deleted. Any upload waiting for it is dropped, and one already in
+   * flight finishes first. If the cloud copy can't be deleted, the note is
+   * Synced again and nothing typed meanwhile is lost.
+   */
+  async stopSyncing(noteId: string) {
+    const db = getDB();
+    const note = await db.notes.get(noteId);
+    if (!isSyncedRow(note)) return;
+    if (!this.account) throw new Error("Sign in to stop syncing this note");
+    if (note.owner !== this.account) throw new Error(NOT_THEIRS);
+    if (!this.isOnline()) throw new Error("Connect to the internet to remove the cloud copy");
+    let problem: string | undefined;
+    await this.lock(noteId, async () => {
+      clearTimeout(this.timers.get(noteId));
+      this.timers.delete(noteId);
+      const before = await db.notes.get(noteId);
+      const hadPendingUpload = !!(await db.pendingUploads.get(noteId));
+      // Local only first, so the deletion reaching this device's open note
+      // doesn't read as one made on another device.
+      if (!before || !(await becomeLocalOnly(noteId))) return;
+      try {
+        const result = await this.cloud.remove(noteId);
+        if (result === "removed") return;
+        problem = result === "connected"
+          ? "This note was connected for agents on another device, so its cloud copy stays. Open it again to see the connected note."
+          : "Sign in to stop syncing this note";
+      } catch {
+        problem = "Couldn’t remove the cloud copy. The note is still Synced; try again.";
+      }
+      await becomeSyncedAgain(before, hadPendingUpload);
+    }, { wait: true });
+    if (problem === undefined) return;
+    // Its timer was cleared above, and the marker may come back unchanged.
+    // Scheduled once the lock is free, or the upload would find it held and back off.
+    this.uploadNow(noteId);
+    throw new Error(problem);
+  }
+
   /* The open note's cloud copy moved on. Bring it here, or let an upload settle it. */
   async pull(noteId: string) {
     if (!this.account) {
@@ -170,7 +233,26 @@ export class UploadQueue {
     }
     const note = await getDB().notes.get(noteId);
     if (!isSyncedRow(note) || note.owner !== this.account) return;
-    if (await becomeLocalOnly(noteId)) this.onDeletedElsewhere(noteId);
+    await this.becomeLocalOnly(note);
+  }
+
+  /*
+   * Delete a note from the cloud from this device. While `remove` runs, the
+   * cloud reporting the note deleted is this deletion, so the note neither
+   * becomes Local only nor announces a deletion from elsewhere.
+   */
+  async deleteFromCloud<T>(noteId: string, remove: () => Promise<T>): Promise<T> {
+    this.deleting.add(noteId);
+    try {
+      return await remove();
+    } finally {
+      this.deleting.delete(noteId);
+    }
+  }
+
+  private async becomeLocalOnly(note: NoteContent) {
+    if (this.deleting.has(note.id)) return;
+    if (await becomeLocalOnly(note.id)) this.onDeletedElsewhere(note);
   }
 
   private onMarkers = (markers: PendingUpload[]) => {
@@ -179,12 +261,14 @@ export class UploadQueue {
       if (!present.has(noteId)) {
         this.seen.delete(noteId);
         this.failures.delete(noteId);
+        this.refused.delete(noteId);
       }
     }
     for (const { noteId, clock } of markers) {
       if (this.seen.get(noteId) === clock) continue;
       this.seen.set(noteId, clock);
       this.failures.delete(noteId);
+      this.refused.delete(noteId);
       this.schedule(noteId, this.loaded && !this.urgent.has(noteId) ? this.timing.debounceMs : 0);
     }
     this.loaded = true;
@@ -194,6 +278,7 @@ export class UploadQueue {
   private runAll = () => {
     for (const noteId of this.seen.keys()) {
       this.failures.delete(noteId);
+      this.refused.delete(noteId);
       this.schedule(noteId, 0);
     }
     this.publish();
@@ -223,7 +308,13 @@ export class UploadQueue {
       const ran = await this.lock(noteId, async () => { waiting = await this.uploadMarked(noteId); });
       if (this.failures.delete(noteId)) this.publish();
       if (!ran || (!waiting && (await getDB().pendingUploads.get(noteId)))) delayMs = this.timing.debounceMs;
-    } catch {
+    } catch (error) {
+      if (error instanceof UploadRefused) {
+        // The marker stays, so the next edit (a shorter note) is sent again.
+        this.refused.set(noteId, error.reason);
+        this.publish();
+        return;
+      }
       const failures = (this.failures.get(noteId) ?? 0) + 1;
       this.failures.set(noteId, failures);
       delayMs = Math.min(this.timing.retryBaseMs * 2 ** (failures - 1), this.timing.retryMaxMs);
@@ -257,7 +348,7 @@ export class UploadQueue {
         await resolveConflict(note.id, result.cloud);
         return;
       case "deleted":
-        if (await becomeLocalOnly(note.id)) this.onDeletedElsewhere(note.id);
+        await this.becomeLocalOnly(note);
         return;
       case "connected":
         // Opening the note switches it over and keeps any differing text aside.
@@ -266,6 +357,8 @@ export class UploadQueue {
         return;
       case "signed_out":
         throw new Error("Sign in to sync this note");
+      default:
+        throw new UploadRefused(result.status);
     }
   }
 }

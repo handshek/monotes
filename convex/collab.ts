@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getSignedInUserId } from "./lib/auth";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -13,6 +13,7 @@ import {
   STEPS_PAGE_SIZE,
   composeDescs,
   isHumanClientId,
+  isNoteId,
   lateHumanOverlap,
   normalizeLineEndings,
   parseChanges,
@@ -39,8 +40,9 @@ import {
   removeGrantsForNote,
   textAtVersion,
 } from "./lib/history";
-
-const NOTE_ID_PATTERN = /^[0-9A-Za-z]{10}$/;
+import { insertNote, patchNote } from "./lib/noteListing";
+import { reserveStorage, storageChange } from "./lib/usage";
+import { markDeleted, purgeSoon, UNDELETED } from "./deletion";
 
 const isAgentClient = (clientId: string) => clientId.startsWith("agent:");
 
@@ -52,7 +54,7 @@ const isAgentClient = (clientId: string) => clientId.startsWith("agent:");
 export const openInfo = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
@@ -70,7 +72,7 @@ export const openInfo = query({
 export const openContent = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return null;
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note || note.deletedAt) return null;
@@ -86,7 +88,7 @@ export const openContent = query({
 export const head = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
@@ -99,7 +101,7 @@ export const head = query({
 export const snapshot = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
@@ -117,7 +119,7 @@ export const snapshot = query({
 export const stepsSince = query({
   args: { noteId: v.string(), epoch: v.string(), since: v.number() },
   handler: async (ctx, { noteId, epoch, since }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
@@ -138,6 +140,11 @@ export const stepsSince = query({
       bytes += batchBytes(batch);
       if (batches.length > 0 && (batches.length >= STEPS_PAGE_SIZE || bytes > STEPS_PAGE_BYTES)) break;
       batches.push(batch);
+    }
+    // Retention removed the updates after `since`; the client starts again
+    // from the current text, keeping any unsent typing aside.
+    if (batches.length === 0 ? since < note.collab.version : batches[0].fromVersion > since) {
+      return { status: "invalid_base" as const };
     }
     const agentIds = batches.flatMap((batch) =>
       batch.author.kind === "agent" ? [batch.author.connectionId] : [],
@@ -173,7 +180,7 @@ export const pushUpdates = mutation({
     updates: v.array(v.object({ seq: v.number(), changes: v.string() })),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "error" as const, code: "signed_out" as const };
     if (!isHumanClientId(args.clientId)) return { status: "error" as const, code: "invalid_update" as const };
     if (
@@ -300,9 +307,9 @@ export const enable = mutation({
     expectedCloudUpdatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
-    if (!NOTE_ID_PATTERN.test(args.noteId)) return { status: "invalid" as const };
+    if (!isNoteId(args.noteId)) return { status: "invalid" as const };
     const localText = normalizeLineEndings(args.localText);
     if (localText.length > MAX_NOTE_CHARS) return { status: "too_large" as const };
     const existing = await findOwnedNote(ctx, userId, args.noteId);
@@ -333,15 +340,16 @@ export const enable = mutation({
     const chosen = cloud && diverged && args.choice === "cloud" ? cloud.text : localText;
     // The chosen copy (possibly an older cloud copy) must fit before anything is written.
     if (chosen.length > MAX_NOTE_CHARS) return { status: "too_large" as const };
+    if (!(await reserveStorage(ctx, userId, storageChange(existing, chosen)))) return { status: "storage_full" as const };
     const now = Date.now();
     const epoch = crypto.randomUUID();
     const collab = { epoch, version: 0, enabledAt: now };
     let note: Id<"notes">;
     if (existing) {
-      await ctx.db.patch(existing._id, { content: chosen, updatedAt: now, deletedAt: undefined, collab });
+      await patchNote(ctx, existing, { content: chosen, updatedAt: now, ...UNDELETED, collab });
       note = existing._id;
     } else {
-      note = await ctx.db.insert("notes", { userId, noteId: args.noteId, content: chosen, updatedAt: now, collab });
+      note = await insertNote(ctx, { userId, noteId: args.noteId, content: chosen, updatedAt: now, collab });
     }
     await insertCheckpoint(ctx, {
       note,
@@ -370,12 +378,12 @@ export const enable = mutation({
  * Stop live editing: every agent grant and pending agent setup for the note
  * ends, and the note becomes an ordinary Synced note holding the latest
  * accepted text. Collaboration writes, including an agent's, are refused from
- * the same transaction on. History is cleared in batches. See docs/adr/0004.
+ * the same transaction on. History is cleared in batches. See docs/adr/0005.
  */
 export const disconnect = mutation({
   args: { noteId: v.string(), epoch: v.string() },
   handler: async (ctx, { noteId, epoch }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
@@ -395,7 +403,7 @@ export const disconnect = mutation({
     // A new revision, so an ordinary upload from a device that hasn't seen
     // this text yet is checked against it.
     const revision = ordinary.revision + 1;
-    await ctx.db.patch(note._id, { collab: undefined, revision, updatedAt: now });
+    await patchNote(ctx, note, { collab: undefined, revision, updatedAt: now });
     if (await purgeHistoryBatch(ctx, note._id)) {
       await ctx.scheduler.runAfter(0, internal.collab.purgeEndedHistory, { note: note._id });
     }
@@ -419,7 +427,7 @@ export const purgeEndedHistory = internalMutation({
 export const activity = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return [];
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!isCollabNote(note) || note.deletedAt) return [];
@@ -447,7 +455,7 @@ export const activity = query({
 export const checkpoints = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return [];
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!isCollabNote(note) || note.deletedAt) return [];
@@ -476,7 +484,7 @@ export const checkpoints = query({
 export const checkpointText = query({
   args: { noteId: v.string(), checkpointId: v.id("noteCheckpoints") },
   handler: async (ctx, { noteId, checkpointId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return null;
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!isCollabNote(note) || note.deletedAt) return null;
@@ -490,7 +498,7 @@ export const checkpointText = query({
 export const versionText = query({
   args: { noteId: v.string(), version: v.number() },
   handler: async (ctx, { noteId, version }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return null;
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!isCollabNote(note) || note.deletedAt) return null;
@@ -517,7 +525,7 @@ export const restoreCheckpoint = mutation({
     expectedVersion: v.number(),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, args.noteId);
     if (!isCollabNote(note) || note.deletedAt) return { status: "missing" as const };
@@ -561,19 +569,32 @@ export const restoreCheckpoint = mutation({
 });
 
 /*
- * Delete a note's cloud copy. A connected note keeps its collaboration
- * marker as a tombstone so late or legacy writes cannot bring it back, and
- * every agent grant on it is removed in the same transaction.
+ * Delete a note's cloud copy. Every agent grant on it ends in the same
+ * transaction, and its content and history are erased after the grace
+ * window. A connected note keeps its collaboration marker as a tombstone
+ * so late or legacy writes cannot bring it back.
  */
 export const deleteCloudNote = mutation({
-  args: { noteId: v.string() },
-  handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+  args: {
+    noteId: v.string(),
+    // Stop syncing removes an ordinary note's cloud copy. If another device
+    // connected the note meanwhile, its history and grants must stay.
+    onlyOrdinary: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { noteId, onlyOrdinary }) => {
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
-    if (!note.deletedAt) await ctx.db.patch(note._id, { deletedAt: Date.now() });
-    await removeGrantsForNote(ctx, note._id);
+    if (onlyOrdinary && note.collab && !note.deletedAt) return { status: "connected" as const };
+    if (onlyOrdinary) {
+      // Stopping sync keeps the note on the device, so its cloud copy skips
+      // Trash, where restoring it would make a second copy, and is erased now.
+      await markDeleted(ctx, note, Date.now(), 0);
+      await purgeSoon(ctx);
+    } else {
+      await markDeleted(ctx, note);
+    }
     return { status: "deleted" as const };
   },
 });

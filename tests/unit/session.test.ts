@@ -41,6 +41,8 @@ class FakeServer implements CollabTransport {
   /* Number of upcoming pushes that throw instead of answering. */
   throwNext = 0;
   batchBytes: number[] = [];
+  /* Versions before this were removed by retention, as on the server. */
+  historyFrom = 0;
   beforePush: ((args: PushArgs) => Promise<void> | void) | null = null;
   private watchers = new Set<(head: HeadResult) => void>();
   private waiting: (() => void)[] = [];
@@ -78,6 +80,7 @@ class FakeServer implements CollabTransport {
   async stepsSince(_noteId: string, _epoch: string, since: number) {
     await this.connection();
     if (this.deleted) return { status: "deleted" as const };
+    if (since < this.historyFrom) return { status: "invalid_base" as const };
     return {
       status: "ok" as const,
       version: this.version,
@@ -102,6 +105,7 @@ class FakeServer implements CollabTransport {
     }
     if (this.deleted) return { status: "error", code: "deleted" };
     if (this.ended) return { status: "error", code: "not_collab" };
+    if (args.baseVersion < this.historyFrom) return { status: "error", code: "too_far_behind" };
     const over = this.updates.slice(args.baseVersion);
     const submitted = args.updates.map((update) => ({ seq: update.seq, changes: ChangeSet.fromJSON(JSON.parse(update.changes)) }));
     const baseLength = composeDescs(over)?.length ?? this.doc.length;
@@ -406,6 +410,27 @@ describe("collaboration session", () => {
     server.setOnline(true);
     await vi.waitFor(async () => expect((await getDB().recoveries.toArray()).map((item) => item.reason)).toContain("deleted"));
     expect(editor.statuses.at(-1)?.connection).toBe("deleted");
+  });
+
+  it("starts again from the current text when retention removed the history after its version, keeping unsent typing", async () => {
+    const server = new FakeServer("shared");
+    const editor = await openEditor(server);
+    await settle();
+    server.setOnline(false);
+    type(editor.view, " offline words");
+    for (const word of [" one", " two", " three"]) server.agentInsert(server.doc.length, word);
+    server.historyFrom = server.version;
+    server.setOnline(true);
+    await vi.waitFor(() => expect(editor.resets).toHaveLength(1));
+    await settle();
+    expect(editor.resets).toHaveLength(1);
+    const kept = (await getDB().recoveries.toArray()).filter((item) => item.reason === "unmerged");
+    expect(kept.map((item) => item.text)).toEqual(["shared offline words"]);
+    closeTab(editor);
+    const reopened = await openEditor(server);
+    expect(reopened.view.state.doc.toString()).toBe("shared one two three");
+    type(reopened.view, " again");
+    await vi.waitFor(() => expect(server.text()).toBe("shared one two three again"));
   });
 
   it("flush settles typing with the server, so a restore preview can start from the confirmed version", async () => {

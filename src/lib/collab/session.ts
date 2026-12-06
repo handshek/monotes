@@ -709,9 +709,10 @@ export class CollabSession {
   private async reset() {
     const view = this.view;
     if (!view || this.disposed) return;
+    // A pull and a push can both report a base that's gone; reset once.
+    this.disposed = true;
     const visible = view.state.doc.toString();
     if (visible !== this.confirmed.toString()) await addRecovery(this.noteId, visible, "unmerged");
-    this.disposed = true;
     await (this.saving ?? Promise.resolve());
     await deleteClient(this.noteId, this.clientId);
     this.clearSessionDraft();
