@@ -10,7 +10,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { Compartment, EditorSelection, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { basicSetup } from "@uiw/codemirror-extensions-basic-setup";
-import { vim } from "@replit/codemirror-vim";
+import { startInsertWhenEmpty, vimWithMode, type VimMode } from "@/lib/vim-mode";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
 import NotesMetadataBar from "./notes-metadata-bar";
 import RecoveryNotice from "./recovery-notice";
@@ -74,10 +74,12 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
     setup: new Compartment(),
     tabSize: new Compartment(),
     readOnly: new Compartment(),
+    placeholder: new Compartment(),
   });
   const [generation, setGeneration] = useState(0);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [status, setStatus] = useState<SessionStatus | null>(null);
+  const [vimMode, setVimMode] = useState<VimMode>("normal");
 
   const handleSave = useCallback(() => {
     const session = sessionRef.current;
@@ -132,14 +134,14 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
       }
       session = opened.session;
       const current = settingsRef.current;
-      const { vim: vimCompartment, setup, tabSize, readOnly } = compartments.current;
+      const { vim: vimCompartment, setup, tabSize, readOnly, placeholder: hint } = compartments.current;
       view = new EditorView({
         parent: containerRef.current ?? undefined,
         state: EditorState.create({
           doc: opened.doc,
           extensions: [
-            vimCompartment.of(current.vimMode ? vim() : []),
-            placeholder(notePlaceholder()),
+            vimCompartment.of(current.vimMode ? vimWithMode(setVimMode) : []),
+            hint.of(placeholder(notePlaceholder(current.vimMode))),
             setup.of(setupOptions(current)),
             keymap.of([indentWithTab]),
             markdown(),
@@ -170,6 +172,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
         effects: EditorView.scrollIntoView(end, { y: "center" }),
         annotations: Transaction.addToHistory.of(false),
       });
+      startInsertWhenEmpty(view);
       setPhase({ kind: "ready" });
     };
     start().catch(() => {
@@ -193,10 +196,11 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
-    const { vim: vimCompartment, setup, tabSize } = compartments.current;
+    const { vim: vimCompartment, setup, tabSize, placeholder: hint } = compartments.current;
     view.dispatch({
       effects: [
-        vimCompartment.reconfigure(settings.vimMode ? vim() : []),
+        vimCompartment.reconfigure(settings.vimMode ? vimWithMode(setVimMode) : []),
+        hint.reconfigure(placeholder(notePlaceholder(settings.vimMode))),
         setup.reconfigure(setupOptions(settings)),
         tabSize.reconfigure(EditorState.tabSize.of(settings.tabSize)),
       ],
@@ -235,6 +239,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
           cloudStatus="synced"
           noteId={noteId}
           connected={{ status, epoch, flushForRestore }}
+          vimMode={settings.vimMode ? vimMode : undefined}
         />
         {status?.storageError && (
           <Alert status="fail" className={alertClass}>

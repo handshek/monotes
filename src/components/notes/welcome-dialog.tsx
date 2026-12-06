@@ -11,73 +11,84 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/sodium/ui/dialog";
-import { Checkbox } from "@/components/sodium/ui/checkbox";
+import { useEditorSettings } from "@/contexts/editor-settings-context";
+import { useIsTouchDevice } from "@/hooks/use-touch-device";
+import { editorFocusTarget } from "@/lib/editor-focus";
 
 const WELCOME_DISMISSED_KEY = "monotes-welcome-dismissed";
 
-const FEATURES = [
+interface Point {
+  title: string;
+  body: string;
+  /** Shown only where it holds: with Vim on, or on a touch or pointer device. */
+  when?: "vim" | "touch" | "pointer";
+}
+
+const POINTS: Point[] = [
   {
-    title: "Local-first notes",
-    body: "Your notes are stored locally on your device using IndexedDB. They work offline and load instantly, with no server required for basic usage.",
+    title: "Notes stay on this device",
+    body: "Each note is saved in this browser as you type. Nothing is uploaded unless you choose to.",
   },
   {
-    title: "Cloud sync",
-    body: "Sign in to sync your notes across devices. Changes are automatically saved and synced in the background while you type.",
+    title: "Sync is per note",
+    body: "Sign in, then press Local only on a note to sync that note to your account. Every other note stays here.",
   },
   {
-    title: "Vim mode",
-    body: "Enable Vim keybindings in settings for a keyboard-driven editing experience. Custom key mappings are supported via the editor settings.",
+    title: "Vim is on",
+    body: "An empty note opens in Insert mode, so you can type now. Press Esc for Normal mode and i to type again. Turn Vim off in Settings, under Editor.",
+    when: "vim",
   },
   {
-    title: "Distraction-free mode",
-    body: "The UI fades away while you type, keeping you focused on your writing. Interface elements reappear when you pause.",
+    title: "The top bar fades while you type",
+    body: "Move the pointer to bring it back.",
+    when: "pointer",
   },
   {
-    title: "Markdown editor",
-    body: "Write in Markdown with syntax highlighting powered by CodeMirror. Customize font size, tab width, and line numbers in settings.",
+    title: "The top bar fades while you type",
+    body: "Tap the page to bring it back.",
+    when: "touch",
+  },
+  {
+    title: "Coding agents, one note at a time",
+    body: "Sign in and press Agent access, the key, on a note to let Claude Code, Codex or Cursor read or edit that note while you write.",
   },
 ];
 
+/** Shown the first time a note opens on this device. */
 export default function WelcomeDialog() {
   const [open, setOpen] = useState(false);
-  const [dontShowAgain, setDontShowAgain] = useState(false);
+  const { settings } = useEditorSettings();
+  const isTouchDevice = useIsTouchDevice();
+  const holds = { vim: settings.vimMode, touch: isTouchDevice, pointer: !isTouchDevice };
 
   useEffect(() => {
-    const dismissed = localStorage.getItem(WELCOME_DISMISSED_KEY);
-    if (!dismissed) {
-      setOpen(true);
-    }
+    if (!localStorage.getItem(WELCOME_DISMISSED_KEY)) setOpen(true);
   }, []);
 
-  const handleClose = () => {
-    if (dontShowAgain) {
-      localStorage.setItem(WELCOME_DISMISSED_KEY, "true");
-    }
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) localStorage.setItem(WELCOME_DISMISSED_KEY, "true");
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent showCloseButton={false}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent showCloseButton={false} finalFocus={editorFocusTarget}>
         <DialogHeader>
           <DialogTitle>Welcome to Monotes</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          <DialogDescription>A Markdown notebook that keeps your notes on this device first.</DialogDescription>
+          <DialogDescription>A Markdown notepad that keeps your notes on this device.</DialogDescription>
           <dl className="mt-1 flex flex-col">
-            {FEATURES.map((feature) => (
-              <div key={feature.title} className="rule-row flex flex-col gap-1 py-3">
-                <dt className="type-label text-text-1">{feature.title}</dt>
-                <dd className="type-body-sm text-text-2">{feature.body}</dd>
+            {POINTS.filter((point) => !point.when || holds[point.when]).map((point) => (
+              <div key={point.title} className="rule-row flex flex-col gap-1 py-3">
+                <dt className="type-label text-text-1">{point.title}</dt>
+                <dd className="type-body-sm text-text-2">{point.body}</dd>
               </div>
             ))}
           </dl>
         </DialogBody>
         <DialogFooter defaultAction="primary">
-          <label className="me-auto flex cursor-pointer items-center gap-3 type-label-sm text-text-2">
-            <Checkbox checked={dontShowAgain} onCheckedChange={(checked) => setDontShowAgain(checked)} />
-            Do not show again
-          </label>
-          <DialogAction onAction={handleClose}>Okay</DialogAction>
+          <DialogAction>Start writing</DialogAction>
         </DialogFooter>
       </DialogContent>
     </Dialog>
