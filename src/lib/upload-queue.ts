@@ -77,7 +77,7 @@ export class UploadQueue {
       lock?: NoteLock;
       isOnline?: () => boolean;
       /* A note this device thought was Synced turned out to be deleted from the cloud. */
-      onDeletedElsewhere?: (noteId: string) => void;
+      onDeletedElsewhere?: (note: NoteContent) => void;
     } = {},
   ) {
     this.timing = { ...TIMING, ...options.timing };
@@ -88,7 +88,9 @@ export class UploadQueue {
 
   private lock: NoteLock;
   private isOnline: () => boolean;
-  private onDeletedElsewhere: (noteId: string) => void;
+  private onDeletedElsewhere: (note: NoteContent) => void;
+  // Notes this device is deleting from the cloud, whose deletion mustn't read as one from elsewhere.
+  private deleting = new Set<string>();
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -188,7 +190,26 @@ export class UploadQueue {
     }
     const note = await getDB().notes.get(noteId);
     if (!isSyncedRow(note) || note.owner !== this.account) return;
-    if (await becomeLocalOnly(noteId)) this.onDeletedElsewhere(noteId);
+    await this.becomeLocalOnly(note);
+  }
+
+  /*
+   * Delete a note from the cloud from this device. While `remove` runs, the
+   * cloud reporting the note deleted is this deletion, so the note neither
+   * becomes Local only nor announces a deletion from elsewhere.
+   */
+  async deleteFromCloud<T>(noteId: string, remove: () => Promise<T>): Promise<T> {
+    this.deleting.add(noteId);
+    try {
+      return await remove();
+    } finally {
+      this.deleting.delete(noteId);
+    }
+  }
+
+  private async becomeLocalOnly(note: NoteContent) {
+    if (this.deleting.has(note.id)) return;
+    if (await becomeLocalOnly(note.id)) this.onDeletedElsewhere(note);
   }
 
   private onMarkers = (markers: PendingUpload[]) => {
@@ -284,7 +305,7 @@ export class UploadQueue {
         await resolveConflict(note.id, result.cloud);
         return;
       case "deleted":
-        if (await becomeLocalOnly(note.id)) this.onDeletedElsewhere(note.id);
+        await this.becomeLocalOnly(note);
         return;
       case "connected":
         // Opening the note switches it over and keeps any differing text aside.

@@ -1,88 +1,19 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
-import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import { getSignedInUserId } from "./lib/auth";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { v } from "convex/values";
+import { UNDELETED } from "./deletion";
 import { MAX_NOTE_CHARS, isNoteId } from "./lib/collabCore";
-import { removeGrantsForNote } from "./lib/history";
+import { insertNote, patchNote, writeListing } from "./lib/noteListing";
 import { reserveStorage } from "./lib/usage";
-
-// Connected notes accept changes only through versioned collaboration
-// updates. A whole-note write, for example from an older open tab, must
-// never replace that history. The client recognises this message.
-export const COLLABORATIVE_NOTE_ERROR = "note_is_collaborative";
-
-/*
- * Whole-note writes from tabs that predate uploadNote get the same size, id
- * and storage checks, so calling them directly can't get around the quota.
- * They report refusals by throwing, as their callers expect.
- */
-async function reserveLegacyWrite(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  args: { noteId: string; content: string },
-  existing: Doc<"notes"> | null,
-) {
-  if (!isNoteId(args.noteId)) throw new Error("Invalid note id");
-  if (args.content.length > MAX_NOTE_CHARS) throw new Error("Note too long to sync");
-  const change = { notes: existing ? 0 : 1, chars: args.content.length - (existing?.content.length ?? 0) };
-  if (!(await reserveStorage(ctx, userId, change))) throw new Error("Cloud storage full");
-}
-
-/*
- * Sync a local note to the cloud
- * Creates a new note document in the cloud
- */
-export const syncNote = mutation({
-  args: {
-    noteId: v.string(),
-    content: v.string(),
-    updatedAt: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) {
-      throw new Error("Not authenticated");
-    }
-
-    // Check if note already exists
-    const existing = await ctx.db
-      .query("notes")
-      .withIndex("by_user_and_noteId", (q) =>
-        q.eq("userId", userId).eq("noteId", args.noteId)
-      )
-      .first();
-
-    if (existing?.collab) {
-      throw new Error(COLLABORATIVE_NOTE_ERROR);
-    }
-    await reserveLegacyWrite(ctx, userId, args, existing);
-
-    if (existing) {
-      return await ctx.db.patch(existing._id, {
-        content: args.content,
-        updatedAt: args.updatedAt,
-        revision: (existing.revision ?? 0) + 1,
-        deletedAt: undefined, // Clear soft delete if exists
-      });
-    }
-
-    // Create new note
-    return await ctx.db.insert("notes", {
-      userId,
-      noteId: args.noteId,
-      content: args.content,
-      updatedAt: args.updatedAt,
-      revision: 1,
-    });
-  },
-});
 
 /*
  * Upload an ordinary note, checking it was edited from the latest cloud text.
- * Tabs loaded before this mutation existed still use syncNote; a later
- * release removes it. A null baseRevision means this device has never seen
- * the cloud copy. Only an explicit Sync to cloud may reuse a deleted note;
- * a background upload must never bring one back.
+ * A null baseRevision means this device has never seen the cloud copy. Only
+ * an explicit Sync to cloud may reuse a deleted note; a background upload
+ * must never bring one back. A connected note, even a deleted one, accepts
+ * changes only through collaboration updates, so a whole-note upload never
+ * replaces its history.
  */
 export const uploadNote = mutation({
   args: {
@@ -93,7 +24,7 @@ export const uploadNote = mutation({
     explicit: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     if (!isNoteId(args.noteId)) return { status: "invalid" as const };
     // The same limit as a connected note, so any Synced note can be connected.
@@ -110,7 +41,7 @@ export const uploadNote = mutation({
       if (!(await reserveStorage(ctx, userId, { notes: 1, chars: args.content.length }))) {
         return { status: "storage_full" as const };
       }
-      await ctx.db.insert("notes", {
+      await insertNote(ctx, {
         userId,
         noteId: args.noteId,
         content: args.content,
@@ -137,84 +68,59 @@ export const uploadNote = mutation({
     if (!(await reserveStorage(ctx, userId, { notes: 0, chars: args.content.length - existing.content.length }))) {
       return { status: "storage_full" as const };
     }
-    await ctx.db.patch(existing._id, {
+    await patchNote(ctx, existing, {
       content: args.content,
       updatedAt: args.updatedAt,
       revision: revision + 1,
-      deletedAt: undefined,
+      ...UNDELETED,
     });
     return { status: "ok" as const, revision: revision + 1 };
   },
 });
 
 /*
- * Get a single note by noteId
- */
-export const getNote = query({
-  args: {
-    noteId: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) {
-      return null;
-    }
-
-    const note = await ctx.db
-      .query("notes")
-      .withIndex("by_user_and_noteId", (q) =>
-        q.eq("userId", userId).eq("noteId", args.noteId)
-      )
-      .first();
-
-    if (!note || note.deletedAt) {
-      return null;
-    }
-
-    return note;
-  },
-});
-
-/*
- * List all user's notes (excluding soft-deleted)
+ * The signed-in account's notes, newest first, so a device can list notes it
+ * doesn't hold yet. Each carries only the start of its text, read from its
+ * listing rather than the note; the whole text comes once, from openContent,
+ * when the note is opened. Deleted notes are left out, and connected notes
+ * are included. The account comes back with them so the device can check
+ * they belong to the owner it is showing.
  */
 export const listUserNotes = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) {
-      return [];
+      return null;
     }
 
-    const notes = await ctx.db
-      .query("notes")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
+    const listings = await ctx.db
+      .query("noteListings")
+      .withIndex("by_user_updated", (q) => q.eq("userId", userId))
+      .order("desc")
       .collect();
 
-    // Filter out soft-deleted notes and sort by updatedAt descending
-    return notes
-      .filter((notes) => !notes.deletedAt)
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+    return {
+      account: userId,
+      notes: listings.map(({ noteId, head, words, updatedAt }) => ({ noteId, head, words, updatedAt })),
+    };
   },
 });
 
 /*
- * The ids of a user's notes, without their text
+ * Write a listing for every note stored before listings existed. Run once
+ * per deployment with `bunx convex run notes:backfillListings`; running it
+ * again changes nothing.
  */
-export const listNoteIds = query({
-  args: {},
-  handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) {
-      return [];
+export const backfillListings = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, { cursor }) => {
+    // Small pages, since each note is read whole.
+    const page = await ctx.db.query("notes").paginate({ cursor: cursor ?? null, numItems: 10 });
+    for (const note of page.page) await writeListing(ctx, note);
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.notes.backfillListings, { cursor: page.continueCursor });
     }
-
-    const notes = await ctx.db
-      .query("notes")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
-
-    return notes.filter((note) => !note.deletedAt).map((note) => note.noteId);
   },
 });
 
@@ -226,7 +132,7 @@ export const searchNotes = query({
     searchQuery: v.string(),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) {
       return [];
     }
@@ -242,76 +148,5 @@ export const searchNotes = query({
       .filter((note) => !note.deletedAt)
       .filter((note) => note.content.toLowerCase().includes(query))
       .sort((a, b) => b.updatedAt - a.updatedAt);
-  },
-});
-
-/*
- * Update an existing note's content
- */
-
-export const updateNote = mutation({
-  args: {
-    noteId: v.string(),
-    content: v.string(),
-    updatedAt: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) {
-      throw new Error("Not authenticated");
-    }
-
-    const note = await ctx.db
-      .query("notes")
-      .withIndex("by_user_and_noteId", (q) =>
-        q.eq("userId", userId).eq("noteId", args.noteId)
-      )
-      .first();
-
-    if (!note) {
-      throw new Error("Note not found");
-    }
-
-    if (note.collab) {
-      throw new Error(COLLABORATIVE_NOTE_ERROR);
-    }
-    await reserveLegacyWrite(ctx, userId, args, note);
-
-    return await ctx.db.patch(note._id, {
-      content: args.content,
-      updatedAt: args.updatedAt,
-      revision: (note.revision ?? 0) + 1,
-    });
-  },
-});
-
-/*
- * Soft delete a note (sets deletedAt timestamp)
- */
-export const deleteNote = mutation({
-  args: {
-    noteId: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) {
-      throw new Error("Not authenticated");
-    }
-
-    const note = await ctx.db
-      .query("notes")
-      .withIndex("by_user_and_noteId", (q) =>
-        q.eq("userId", userId).eq("noteId", args.noteId)
-      )
-      .first();
-
-    if (!note) {
-      throw new Error("Note not found");
-    }
-
-    await removeGrantsForNote(ctx, note._id);
-    return await ctx.db.patch(note._id, {
-      deletedAt: note.deletedAt ?? Date.now(),
-    });
   },
 });

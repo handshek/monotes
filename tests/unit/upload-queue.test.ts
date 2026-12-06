@@ -413,7 +413,7 @@ describe("version check", () => {
     const cloud = new MemoryCloud();
     cloud.rows.set(NOTE, { content: "old", updatedAt: 1, revision: 3, deleted: true });
     const notices: string[] = [];
-    startQueue(cloud, { onDeletedElsewhere: (id) => notices.push(id) });
+    startQueue(cloud, { onDeletedElsewhere: (note) => notices.push(note.id) });
     await settled();
     expect(await stored()).toMatchObject({ content: "edited", cloudStatus: "local" });
     expect((await stored()).cloudRevision).toBeUndefined();
@@ -424,9 +424,18 @@ describe("version check", () => {
   it("makes an open note deleted elsewhere Local only", async () => {
     await getDB().notes.put({ ...row("old"), cloudRevision: 3 });
     const notices: string[] = [];
-    await startQueue(new MemoryCloud(), { onDeletedElsewhere: (id) => notices.push(id) }).deletedInCloud(NOTE);
+    await startQueue(new MemoryCloud(), { onDeletedElsewhere: (note) => notices.push(note.id) }).deletedInCloud(NOTE);
     expect((await stored()).cloudStatus).toBe("local");
     expect(notices).toEqual([NOTE]);
+  });
+
+  it("doesn't take its own deletion of a note for one made elsewhere", async () => {
+    await getDB().notes.put({ ...row("old"), cloudRevision: 3 });
+    const notices: string[] = [];
+    const queue = startQueue(new MemoryCloud(), { onDeletedElsewhere: (note) => notices.push(note.id) });
+    await queue.deleteFromCloud(NOTE, () => queue.deletedInCloud(NOTE));
+    expect((await stored()).cloudStatus).toBe("synced");
+    expect(notices).toEqual([]);
   });
 
   it("drops the marker when the note turns out to be connected", async () => {

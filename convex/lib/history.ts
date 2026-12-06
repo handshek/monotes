@@ -15,6 +15,7 @@ import {
   type AcceptedUpdate,
   type SubmittedUpdate,
 } from "./collabCore";
+import { patchNote } from "./noteListing";
 import { recordStorage } from "./usage";
 
 export type CollabNote = Doc<"notes"> & { collab: NonNullable<Doc<"notes">["collab"]> };
@@ -174,7 +175,7 @@ export async function appendBatch(
   });
   const content = text.toString();
   await recordStorage(ctx, note.userId, { notes: 0, chars: content.length - note.content.length });
-  await ctx.db.patch(note._id, {
+  await patchNote(ctx, note, {
     content,
     updatedAt: now,
     collab: { ...note.collab, version: toVersion },
