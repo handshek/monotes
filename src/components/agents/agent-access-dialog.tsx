@@ -39,24 +39,17 @@ interface AgentAccessDialogProps {
 
 type Choice = { localText: string; cloudText: string; cloudUpdatedAt: number };
 
-/* What agent access means, in one line plus details on request. */
+/* What agent access means, with the full explanation one link away. */
 export function AgentAccessExplanation() {
   return (
     <div className="flex flex-col gap-2">
       <p className="max-w-measure type-body-sm text-text-2">
         Let a coding agent you already use, such as Codex, Claude Code or Cursor, read or edit the notes you choose
-        while you keep typing.
+        while you keep typing. A note you connect is stored on our servers and isn’t end-to-end encrypted.
       </p>
-      <Collapsible>
-        <CollapsibleTrigger size="sm">How it works</CollapsibleTrigger>
-        <CollapsibleContent>
-          <ul className="flex max-w-measure list-disc flex-col gap-1 ps-5 pt-2 type-body-sm text-text-2">
-            <li>Each agent reaches only the notes you give it, and you can remove access any time.</li>
-            <li>Monotes doesn’t start your agent, sign in to it, or send it messages. You keep asking it things where you normally do.</li>
-            <li>A note you share is stored in your Monotes cloud account so your agent can reach it. Cloud notes aren’t end-to-end encrypted.</li>
-          </ul>
-        </CollapsibleContent>
-      </Collapsible>
+      <Link href="/agents" target="_blank" className="self-start type-body-sm text-text-1 underline underline-offset-4">
+        How this works
+      </Link>
     </div>
   );
 }
