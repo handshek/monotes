@@ -17,8 +17,11 @@ Vim mode is enabled by default on devices without touch input. Press `i` to star
 | Open or close note search | Cmd+K | Ctrl+K |
 | Save the current note while editing | Cmd+S | Ctrl+S |
 | Toggle the sidebar | Cmd+B | Ctrl+B |
+| Preview the current note, or go back to editing | Cmd+Option+P | Ctrl+Alt+P |
 
-In Vim mode, `:w` also saves the current note.
+In Vim mode, `:w` also saves the current note, and `:preview` opens the preview.
+
+**Preview** in the note's status bar shows the note as formatted Markdown: headings, lists, task lists, tables and code blocks. The preview is read-only; press **Esc** or **Edit** to go back. It ignores raw HTML, opens only `http`, `https` and `mailto` links, and shows images as links rather than loading them.
 
 ## Storage and sync
 
