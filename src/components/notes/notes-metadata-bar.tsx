@@ -133,6 +133,7 @@ export default function NotesMetadataBar({
   return (
     <React.Fragment>
       <div
+        data-slot="note-status-bar"
         className={cn(
           "@container flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 py-4 type-label-sm text-text-2",
           className,
