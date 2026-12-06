@@ -38,6 +38,7 @@ import {
 import {
   Icon,
   Add,
+  Download,
   Logout,
   OverflowMenuHorizontal,
   Search,
@@ -61,6 +62,7 @@ import { useUploadQueue } from "@/contexts/upload-queue-context";
 import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
 import { forgetLocalNote } from "@/lib/collab/store";
+import { downloadNote } from "@/lib/note-export";
 import { purgeLocalTrash, restoreLocalNote, trashLocalNote } from "@/lib/trash";
 
 /* Where a note lives, which decides what deleting it does: Local only, in the account, or connected for agents. */
@@ -190,6 +192,16 @@ export default function NotesSidebar() {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     void openNote(targetNoteId);
+  };
+
+  // A note only in the account lists just its opening lines, so the download reads the whole note from this device.
+  const download = async (entry: NoteListEntry) => {
+    const note = await getNote(entry.id);
+    if (!note) {
+      toast(`Open “${noteTitle(entry.content)}” to download it. Only its first lines are on this device.`);
+      return;
+    }
+    downloadNote(note.content);
   };
 
   const askToDelete = async (entry: NoteListEntry) => {
@@ -333,6 +345,10 @@ export default function NotesSidebar() {
                           <Icon icon={OverflowMenuHorizontal} />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent side="bottom" align="start">
+                          <DropdownMenuItem onClick={() => void download(n)}>
+                            <Icon icon={Download} />
+                            Download as Markdown
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             variant="destructive"
                             onClick={() => void askToDelete(n)}

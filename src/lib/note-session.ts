@@ -1,6 +1,7 @@
 import { liveQuery } from "dexie";
 import { discardEmptyNote, getNote, saveNote } from "@/lib/local-notes";
 import { holdOpen, whileClosedEverywhere } from "@/lib/open-notes";
+import { requestStoragePersistenceOnce } from "@/lib/storage-persistence";
 import type { LocalRevision, NoteContent } from "@/lib/local-db";
 import {
   clearPendingDraft,
@@ -43,7 +44,12 @@ export const deviceNoteStore: NoteStore = {
       return release;
     };
   },
-  save: saveNote,
+  async save(draft) {
+    const saved = await saveNote(draft);
+    // The first note with text is the first thing a cleared site would lose.
+    if (saved?.content.trim()) void requestStoragePersistenceOnce();
+    return saved;
+  },
   discardIfEmpty: (slug) => whileClosedEverywhere(slug, () => discardEmptyNote(slug)),
 };
 
