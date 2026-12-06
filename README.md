@@ -119,6 +119,8 @@ bun run dev
 
 Open [Monotes locally](http://localhost:3000).
 
+Each pull request also gets a Vercel preview with its own empty backend and test accounts. See [Preview deployments](docs/preview-deployments.md).
+
 To run a production build locally, stop the development server first.
 
 ```sh

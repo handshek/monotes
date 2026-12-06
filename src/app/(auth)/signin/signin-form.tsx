@@ -14,6 +14,7 @@ import {
   FrameTitle,
 } from "@/components/sodium/ui/frame";
 import { toast } from "@/components/sodium/ui/toast";
+import { PREVIEW_SIGNIN, PreviewSignin } from "./preview-signin";
 
 function GoogleMark() {
   return (
@@ -80,6 +81,7 @@ export function SigninForm({
           </p>
         </FrameBody>
       </Frame>
+      {PREVIEW_SIGNIN && <PreviewSignin />}
     </div>
   );
 }
