@@ -10,10 +10,10 @@ Before launch, nothing bounded what an account stored in the cloud. Every agent 
 
 ## Quota
 
-An account may hold 1,000 Synced and connected notes, with 10 million characters of note text between them. A row per account counts both, updated by every write that changes stored text.
+An account may hold 1,000 Synced and connected notes, with 10 million characters of note text between them. A row per account counts both, updated by every write that changes stored text. An account from before the quota is counted the first time a write would grow it, from the notes it stores then; until then, writes leave the count alone.
 
 - **Notes and characters, not bytes.** The per-note limit is already counted in characters, and characters are what a person can see and shorten.
-- **Deleted notes count.** A deleted note's text is still stored until real deletion lands. Counting only live notes would let repeated create-and-delete store unbounded text.
+- **Deleted notes count until they're erased.** A note in Trash still stores its text, so it counts. Counting only live notes would let repeated create-and-delete store unbounded text, held for 30 days each. Erasing a deleted note ([ADR 0003](0003-erase-deleted-notes-after-a-grace-window.md)) gives back its note and characters; the tombstone it leaves holds no text and doesn't count. **Sync to cloud** reusing an erased note counts it as a new note.
 - **History doesn't count.** Retention bounds it, and a person couldn't tell from their notes why they ran out of space.
 - **Refused writes.** Uploads, connecting a note and agent edits are refused when they would grow a full account. Typing into a connected note and restoring a saved version are never refused, so the character limit is soft for connected notes.
 
@@ -25,6 +25,7 @@ An account may hold 1,000 Synced and connected notes, with 10 million characters
 
 ## Consequences
 
-- Real deletion must call `recordStorage` with the removed note and characters when it removes text, or deleting will never free space.
-- Legacy `syncNote` and `updateNote` apply the same size, id and quota checks until they are removed, so calling them directly can't get around the quota.
+- Any new path that erases or stores note text must update the count in the same transaction, before the write (`recordStorage` with `erasedStorage` or `storageChange`), or the count drifts.
+- Restoring a note from Trash changes nothing, since its text never stopped counting.
+- Deleting an account removes its count along with its notes.
 - A device offline for more than 30 days loses the ability to merge. Its typing is kept as Kept text instead.
