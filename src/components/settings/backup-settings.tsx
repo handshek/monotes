@@ -107,7 +107,7 @@ export default function BackupSettings() {
       <section className="flex flex-col">
         <SectionHeading
           title="Export"
-          description="Download every note in your sidebar. Export works offline."
+          description="Download every note on this device, with any text Monotes kept for it. Export works offline."
         />
         <FieldGroup className="gap-0">
           <Field orientation="responsive" className="rule-row py-3">
