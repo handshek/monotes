@@ -5,6 +5,7 @@ import { internalMutation, mutation, query, type MutationCtx } from "./_generate
 import { internal } from "./_generated/api";
 import { batchBytes, findOwnedNote, removeGrantsForNote } from "./lib/history";
 import { listingOf, patchNote } from "./lib/noteListing";
+import { erasedStorage, recordStorage } from "./lib/usage";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -130,6 +131,8 @@ export const purgeDueNotes = internalMutation({
       if (!note) return;
       budget.spend(textBytes(note.content.length));
       if (!(await eraseHistory(ctx, note._id, budget))) break;
+      // Erasing the text gives back its storage; the tombstone doesn't count.
+      await recordStorage(ctx, note.userId, erasedStorage(note));
       await patchNote(ctx, note, { content: "", purgeAt: undefined, purgedAt: now });
     }
     await purgeSoon(ctx);

@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { api } from "../../convex/_generated/api";
+import { api, internal } from "../../convex/_generated/api";
+import { DELETE_ACCOUNT_PHRASE } from "../../convex/account";
 import type { Id } from "../../convex/_generated/dataModel";
 import { MAX_ACCOUNT_CHARS, MAX_ACCOUNT_NOTES } from "../../convex/lib/usage";
 import { TestClient, agentFetch, createAgent, enableNote, setup, signIn, type Backend, type Owner } from "./backend-helpers";
@@ -84,10 +85,11 @@ describe("account storage", () => {
     const { userId, as: owner } = await signIn(t);
     await t.run(async (ctx) => {
       await ctx.db.insert("notes", { userId, noteId: "Old0000001", content: "x".repeat(40), updatedAt: 1 });
-      await ctx.db.insert("notes", { userId, noteId: "Old0000002", content: "y".repeat(2), updatedAt: 1, deletedAt: 5 });
+      await ctx.db.insert("notes", { userId, noteId: "Old0000002", content: "y".repeat(2), updatedAt: 1, deletedAt: 5, purgeAt: 10 });
+      await ctx.db.insert("notes", { userId, noteId: "Old0000003", content: "", updatedAt: 1, deletedAt: 5, purgedAt: 10 });
     });
     await upload(owner, NOTE, "new");
-    // The deleted note's text is still stored, so it still counts.
+    // A note in Trash still stores its text, so it counts; an erased note's tombstone doesn't.
     expect(await usage(t, userId)).toEqual({ notes: 3, chars: 45 });
   });
 
@@ -137,3 +139,97 @@ describe("account storage", () => {
   });
 });
 
+describe("account storage with deletion", () => {
+  // Scheduled purges stay queued, so each test runs the purge itself.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const purge = (t: Backend) => t.mutation(internal.deletion.purgeDueNotes, {});
+
+  async function eraseNow(t: Backend, owner: Owner, noteId: string) {
+    await owner.mutation(api.collab.deleteCloudNote, { noteId });
+    await owner.mutation(api.deletion.deleteForever, { noteId });
+    await purge(t);
+  }
+
+  it("keeps counting a note in Trash and after it is restored", async () => {
+    const t = setup();
+    const { userId, as: owner } = await signIn(t);
+    await upload(owner, NOTE, "hello");
+    await owner.mutation(api.collab.deleteCloudNote, { noteId: NOTE });
+    expect(await usage(t, userId)).toEqual({ notes: 1, chars: 5 });
+    expect(await owner.mutation(api.deletion.restoreNote, { noteId: NOTE })).toMatchObject({ status: "restored" });
+    expect(await usage(t, userId)).toEqual({ notes: 1, chars: 5 });
+  });
+
+  it("gives back a note and its characters when the purge erases its text", async () => {
+    const t = setup();
+    const { userId, as: owner } = await signIn(t);
+    await upload(owner, NOTE, "hello");
+    await enableNote(owner, "Note000002", "# Plan\n");
+    await upload(owner, "Note000003", "kept");
+    expect(await usage(t, userId)).toEqual({ notes: 3, chars: 16 });
+
+    await eraseNow(t, owner, NOTE);
+    expect(await usage(t, userId)).toEqual({ notes: 2, chars: 11 });
+    await eraseNow(t, owner, "Note000002");
+    expect(await usage(t, userId)).toEqual({ notes: 1, chars: 4 });
+
+    // A second purge finds nothing due and changes nothing.
+    await purge(t);
+    expect(await usage(t, userId)).toEqual({ notes: 1, chars: 4 });
+  });
+
+  it("leaves an account not counted yet alone, and its first count skips the erased note", async () => {
+    const t = setup();
+    const { userId, as: owner } = await signIn(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("notes", { userId, noteId: NOTE, content: "old text", updatedAt: 1, revision: 1 });
+    });
+    await eraseNow(t, owner, NOTE);
+    expect(await usage(t, userId)).toBeNull();
+    await upload(owner, "Note000002", "new");
+    expect(await usage(t, userId)).toEqual({ notes: 1, chars: 3 });
+  });
+
+  it("counts an erased note again when Sync to cloud reuses it, and refuses it on a full account", async () => {
+    const t = setup();
+    const { userId, as: owner } = await signIn(t);
+    await upload(owner, NOTE, "hello");
+    await eraseNow(t, owner, NOTE);
+    expect(await usage(t, userId)).toEqual({ notes: 0, chars: 0 });
+
+    await setUsage(t, userId, { notes: MAX_ACCOUNT_NOTES, chars: 0 });
+    const reuse = { noteId: NOTE, content: "back again", updatedAt: 2, baseRevision: null, explicit: true };
+    expect(await owner.mutation(api.notes.uploadNote, reuse)).toEqual({ status: "storage_full" });
+    await setUsage(t, userId, { notes: 0, chars: 0 });
+    expect(await owner.mutation(api.notes.uploadNote, reuse)).toMatchObject({ status: "ok" });
+    expect(await usage(t, userId)).toEqual({ notes: 1, chars: 10 });
+  });
+
+  it("counts an erased note again when connecting reuses it", async () => {
+    const t = setup();
+    const { userId, as: owner } = await signIn(t);
+    await upload(owner, NOTE, "hello");
+    await eraseNow(t, owner, NOTE);
+    expect(await owner.mutation(api.collab.enable, { noteId: NOTE, localText: "fresh start" })).toMatchObject({ status: "enabled" });
+    expect(await usage(t, userId)).toEqual({ notes: 1, chars: 11 });
+  });
+
+  it("removes the count when the account is erased", async () => {
+    const t = setup();
+    const { userId, as: owner } = await signIn(t);
+    await upload(owner, NOTE, "hello");
+    expect(await usage(t, userId)).toEqual({ notes: 1, chars: 5 });
+    expect(await owner.mutation(api.account.deleteAccount, { confirmation: DELETE_ACCOUNT_PHRASE })).toEqual({ status: "deleting" });
+    for (let run = 0; run < 10 && (await t.run((ctx) => ctx.db.get(userId))); run++) {
+      await t.mutation(internal.account.eraseAccount, { userId });
+    }
+    expect(await t.run((ctx) => ctx.db.get(userId))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.query("accountUsage").collect())).toEqual([]);
+  });
+});

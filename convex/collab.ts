@@ -37,7 +37,7 @@ import {
   textAtVersion,
 } from "./lib/history";
 import { insertNote, patchNote } from "./lib/noteListing";
-import { reserveStorage } from "./lib/usage";
+import { reserveStorage, storageChange } from "./lib/usage";
 import { markDeleted, UNDELETED } from "./deletion";
 
 const isAgentClient = (clientId: string) => clientId.startsWith("agent:");
@@ -333,8 +333,7 @@ export const enable = mutation({
     const chosen = cloud && diverged && args.choice === "cloud" ? cloud.text : localText;
     // The chosen copy (possibly an older cloud copy) must fit before anything is written.
     if (chosen.length > MAX_NOTE_CHARS) return { status: "too_large" as const };
-    const stored = { notes: existing ? 0 : 1, chars: chosen.length - (existing?.content.length ?? 0) };
-    if (!(await reserveStorage(ctx, userId, stored))) return { status: "storage_full" as const };
+    if (!(await reserveStorage(ctx, userId, storageChange(existing, chosen)))) return { status: "storage_full" as const };
     const now = Date.now();
     const epoch = crypto.randomUUID();
     const collab = { epoch, version: 0, enabledAt: now };

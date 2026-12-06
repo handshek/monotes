@@ -5,7 +5,7 @@ import { v } from "convex/values";
 import { UNDELETED } from "./deletion";
 import { MAX_NOTE_CHARS, isNoteId } from "./lib/collabCore";
 import { insertNote, patchNote, writeListing } from "./lib/noteListing";
-import { reserveStorage } from "./lib/usage";
+import { reserveStorage, storageChange } from "./lib/usage";
 
 /*
  * Upload an ordinary note, checking it was edited from the latest cloud text.
@@ -38,7 +38,7 @@ export const uploadNote = mutation({
       .first();
 
     if (!existing) {
-      if (!(await reserveStorage(ctx, userId, { notes: 1, chars: args.content.length }))) {
+      if (!(await reserveStorage(ctx, userId, storageChange(null, args.content)))) {
         return { status: "storage_full" as const };
       }
       await insertNote(ctx, {
@@ -65,7 +65,8 @@ export const uploadNote = mutation({
       }
     }
 
-    if (!(await reserveStorage(ctx, userId, { notes: 0, chars: args.content.length - existing.content.length }))) {
+    // Reusing an erased note stores it again, so it counts as a new note.
+    if (!(await reserveStorage(ctx, userId, storageChange(existing, args.content)))) {
       return { status: "storage_full" as const };
     }
     await patchNote(ctx, existing, {
