@@ -17,14 +17,17 @@ Vim mode is enabled by default on devices without touch input. Press `i` to star
 | Open or close note search | Cmd+K | Ctrl+K |
 | Save the current note while editing | Cmd+S | Ctrl+S |
 | Toggle the sidebar | Cmd+B | Ctrl+B |
+| Preview the current note, or go back to editing | Cmd+Option+P | Ctrl+Alt+P |
 
-In Vim mode, `:w` also saves the current note.
+In Vim mode, `:w` also saves the current note, and `:preview` opens the preview.
+
+**Preview** in the note's status bar shows the note as formatted Markdown: headings, lists, task lists, tables and code blocks. The preview is read-only; press **Esc** or **Edit** to go back. It ignores raw HTML, opens only `http`, `https` and `mailto` links, and shows images as links rather than loading them.
 
 ## Storage and sync
 
 Notes live in IndexedDB in the current browser. Pending drafts use sessionStorage for recovery when you reload the same tab. Browser storage is specific to the browser profile and site address, so notes at `localhost:3000` are separate from notes at `127.0.0.1:3000`. Clearing site data removes local notes.
 
-Once the app has loaded, you can edit and search local notes without a network connection. Starting or reloading the app while offline is not supported.
+You can edit and search local notes without a network connection. After one visit online, Monotes also starts and reloads offline: a service worker keeps the signed-out pages for `/`, `/new` and note addresses, plus the build's static files. Page loads try the network first and use the saved copy only when it fails. The worker never stores pages rendered for a signed-in request, `/api`, sign-in or Convex traffic. It runs in production builds only. When a new version deploys, an open tab shows **Monotes was updated** with a **Reload** button; any reload while online gets the new version. A signed-in account that started offline syncs again after you reload online.
 
 Cloud sync is optional for each note. Sign in with Google, select **Local Only** in the note's status bar, and confirm **Sync to Cloud** to upload it and enable background sync. Signing in does not upload every local note.
 
@@ -124,6 +127,43 @@ To run a production build locally, stop the development server first.
 bun run build
 bun run start
 ```
+
+## Report errors
+
+Error reporting is off unless you set a Sentry DSN. Without one, the build leaves the browser SDK out entirely, the server never loads it and nothing is sent, so development, tests and CI need no setup.
+
+| Variable | When | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SENTRY_DSN` | At build time | Turns on reporting for the browser, the Next.js server and the agent API route. Next.js inlines it into the build, so set it before `bun run build`. |
+| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | At build time, optional | Sentry's environment name. Defaults to `production`. |
+
+Events never carry note text, titles, agent keys, pairing codes or emails. The SDK collects no user, IP, header, cookie, body, query string or local-variable data. Each event is scrubbed again before it leaves: query strings and fragments are cut from URLs, and typing, click and console breadcrumbs are dropped. The browser SDK loads in its own chunk after startup, about 27 KB gzipped.
+
+The page's Content-Security-Policy adds the DSN's origin to `connect-src` automatically. The SDK chunk is loaded by Next.js's own scripts, so the nonce policy with `'strict-dynamic'` needs no `script-src` change.
+
+Convex functions report through Convex's built-in Sentry integration rather than the SDK. Set it up under the deployment's Settings → Integrations in the Convex dashboard; it needs the Convex Pro plan. Create that Sentry project with the Node.js platform.
+
+## Feedback and the agent-setup funnel
+
+The sidebar's **Send feedback** link opens an email prefilled with the app version, the build commit and the browser. It never includes note text or the page address. The address is the `CONTACT_EMAIL` placeholder in `src/config/site.ts`; set it before launch.
+
+To see how many people get an agent working, run the funnel report against a deployment. It reads only tables the app already keeps, so the browser tracks nothing:
+
+```sh
+npx convex run funnel:agentSetupFunnel '{"weeks": 8}'          # development deployment
+npx convex run --prod funnel:agentSetupFunnel '{"weeks": 8}'   # production
+```
+
+`funnel:agentSetupFunnel` is an internal query, so only the Convex CLI or dashboard can run it. It returns one row per UTC week (Monday first, up to 52) plus a `totals` row. Each setup code counts in the week it was created and in every stage it reached:
+
+| Field | Counts setup codes that |
+| --- | --- |
+| `created` | an owner made |
+| `accepted` | an agent redeemed, getting its own connection |
+| `firstRead` | led to that connection reading the note |
+| `firstEdit` | led to that connection editing the note |
+| `usedAfter7Days` | led to that connection being used 7 days or more after it was accepted |
+| `returnPending` | were accepted less than 7 days ago and not yet used again, so the last stage can't be judged yet |
 
 ## Deploy to production
 

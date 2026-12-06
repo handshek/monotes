@@ -1,17 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import CodeMirror, { EditorSelection } from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorView, keymap } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { toast } from "@/components/sodium/ui/toast";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
+import { clickableLinks } from "./clickable-links";
 import { Unauthenticated } from "convex/react";
 import Link from "next/link";
 import { signInHref } from "@/lib/signin-redirect";
 import { useLocalNote } from "@/hooks/useLocalNote";
 import { useVimCommands } from "@/hooks/useVimCommands";
+import { useNotePreview } from "@/hooks/useNotePreview";
 import { getNote } from "@/lib/local-notes";
 import { useUploadQueue, useUploadStatus } from "@/contexts/upload-queue-context";
 import { keepCursorOnCloudText } from "@/lib/cloud-text-extension";
@@ -20,6 +22,7 @@ import { startInsertWhenEmpty, vimWithMode, type VimMode } from "@/lib/vim-mode"
 import NotesMetadataBar from "./notes-metadata-bar";
 import RecoveryNotice from "./recovery-notice";
 import WelcomeDialog from "./welcome-dialog";
+import NotePreview from "./note-preview";
 import { useEditorSettings } from "@/contexts/editor-settings-context";
 import { useDistractionFree } from "@/contexts/distraction-free-context";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/sodium/ui/alert";
@@ -38,6 +41,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
   const uploadStatus = useUploadStatus(id);
   const { settings } = useEditorSettings();
   const { triggerDistraction } = useDistractionFree();
+  const viewRef = useRef<EditorView | null>(null);
   const [vimMode, setVimMode] = useState<VimMode>("normal");
 
   // The text is safe once it's on this device, so saving never waits on the cloud.
@@ -77,6 +81,8 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
   }, [saveAndSync, showUpdatedNotice]);
 
   useVimCommands(settings.vimMode, settings.vimCommands, handleSave);
+  const focusEditor = useCallback(() => viewRef.current?.focus(), []);
+  const preview = useNotePreview({ noteId: id, focusEditor, save: handleSave });
 
   // Built in the browser only: the placeholder is a DOM element (see notePlaceholder).
   const emptyPlaceholder = useMemo(
@@ -88,6 +94,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
     const exts = [
       markdown(),
       keepCursorOnCloudText,
+      clickableLinks(),
       escapeThenTabLeaves,
       ...editorThemeExtensions(),
       EditorView.scrollMargins.of(() => ({ top: 200, bottom: 200 })),
@@ -147,6 +154,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
           uploadStatus={uploadStatus}
           noteId={noteId}
           prepareConnect={prepareConnect}
+          preview={preview}
           vimMode={settings.vimMode ? vimMode : undefined}
         />
         {saveError && (
@@ -159,9 +167,10 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
           </Alert>
         )}
         <RecoveryNotice noteId={id} onAppend={appendKept} />
+        {preview.open && <NotePreview text={note.content} />}
         <CodeMirror
           placeholder={emptyPlaceholder}
-          className="cm-container"
+          className={preview.open ? "cm-container hidden" : "cm-container"}
           value={note?.content ?? ""}
           onChange={(value) => {
             setMarkdown(value);
@@ -177,6 +186,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
             highlightSelectionMatches: false,
           }}
           onCreateEditor={(view) => {
+            viewRef.current = view;
             view.focus();
             const pos = view.state.doc.length;
             view.dispatch({

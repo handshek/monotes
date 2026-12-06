@@ -61,6 +61,7 @@ import { useNoteSync } from "@/contexts/note-sync-context";
 import { useUploadQueue } from "@/contexts/upload-queue-context";
 import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
+import FeedbackLink from "./feedback-link";
 import { LegalLinks } from "@/components/legal/legal-links";
 import { forgetLocalNote } from "@/lib/collab/store";
 import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
@@ -423,6 +424,10 @@ export default function NotesSidebar() {
               </div>
             )}
           </Authenticated>
+          {/* The negative margin cancels the ghost button's padding, so its label lines up with the text above. */}
+          <div className="-mx-2.5 mt-2">
+            <FeedbackLink />
+          </div>
           <LegalLinks className="mt-1" />
         </SidebarFooter>
       </Sidebar>

@@ -9,6 +9,7 @@ import { Toaster } from "@/components/sodium/ui/toast";
 import { SodiumPortalProvider } from "@/lib/sodium/portal";
 import { ThemeProvider } from "@/components/theme-provider";
 import { EditorSettingsProvider } from "@/contexts/editor-settings-context";
+import { ServiceWorker } from "@/components/service-worker";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_PROMISE, SODIUM, siteUrl } from "@/lib/site";
 
 const defaultTitle = `${SITE_NAME}: ${SITE_PROMISE.replace(/\.$/, "")}`;
@@ -62,6 +63,7 @@ export default async function RootLayout({
                 <ConvexClientProvider>{children}</ConvexClientProvider>
               </EditorSettingsProvider>
               <Toaster />
+              <ServiceWorker />
             </SodiumPortalProvider>
           </ThemeProvider>
         </body>

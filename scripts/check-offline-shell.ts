@@ -20,19 +20,27 @@ for (const name of ["desktop-chromium", "mobile-webkit"] as const) {
     const id = await createNote(page);
     await editor(page).fill("Offline reload characterization note.");
     await waitForStoredContent(page, id, "Offline reload characterization note.");
+    // A returning visitor: the service worker has installed and holds the offline shell.
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
     await context.setOffline(true);
     let reloadError: string | null = null;
+    let servedByWorker = false;
     try {
-      await page.reload({ waitUntil: "load", timeout: 10_000 });
+      const response = await page.reload({ waitUntil: "load", timeout: 10_000 });
+      servedByWorker = response?.fromServiceWorker() ?? false;
     } catch (error) {
       reloadError = error instanceof Error ? error.message : String(error);
     }
-    const editorAvailableOffline = await editor(page).isVisible();
+    // A browser can keep the old document after a failed navigation, so only a fresh load counts.
+    const editorAvailableOffline =
+      reloadError === null &&
+      (await editor(page).textContent({ timeout: 5_000 }).catch(() => null)) === "Offline reload characterization note.";
     await page.screenshot({ path: `${evidenceDir}/${name}-offline-reload.png`, fullPage: true });
     await context.setOffline(false);
     await page.goto(`/${id}`);
     await expect(editor(page)).toHaveText("Offline reload characterization note.");
-    results.push({ name, navigationSucceeded: reloadError === null, editorAvailableOffline, reloadError, contentRecoveredAfterReconnect: true });
+    results.push({ name, navigationSucceeded: reloadError === null, servedByWorker, editorAvailableOffline, reloadError, contentRecoveredAfterReconnect: true });
   } finally {
     await browser.close();
   }
@@ -40,3 +48,6 @@ for (const name of ["desktop-chromium", "mobile-webkit"] as const) {
 
 await writeFile(`${evidenceDir}/report.json`, JSON.stringify(results, null, 2) + "\n");
 console.log(JSON.stringify(results, null, 2));
+if (results.some((result) => !result.navigationSucceeded || !result.servedByWorker || !result.editorAvailableOffline)) {
+  process.exitCode = 1;
+}
