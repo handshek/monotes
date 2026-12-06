@@ -4,7 +4,7 @@ import { MAX_CONNECTIONS_PER_USER, MAX_PAIRINGS_PER_HOUR, MAX_PENDING_PAIRINGS, 
 import { MAX_NOTE_CHARS } from "../../../convex/lib/collabCore";
 
 export const metadata: Metadata = {
-  title: "Coding agents · Monotes",
+  title: "Coding agents",
   description:
     "How a coding agent such as Claude Code, Codex or Cursor connects to a Monotes note, what it can reach, and how to remove it.",
 };
@@ -177,6 +177,10 @@ export default function AgentsPage() {
         <Section id="limits" title="Limits">
           <List>
             <li>A connected note can hold up to {count(MAX_NOTE_CHARS)} characters.</li>
+            <li>
+              Its full edit history is kept for 30 days. Older saved versions are thinned to one a day and removed after
+              a year.
+            </li>
             <li>Each agent key can make {count(RATE_LIMIT_PER_WINDOW)} requests a minute.</li>
             <li>An account can have {count(MAX_CONNECTIONS_PER_USER)} connected agents.</li>
             <li>
