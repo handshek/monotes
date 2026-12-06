@@ -1,7 +1,30 @@
+import { execSync } from "node:child_process";
 import type { NextConfig } from "next";
 import { agentApiPolicy, securityHeaders } from "./src/lib/security-headers";
 
+import { version } from "./package.json";
+
+// The commit a build came from, for feedback emails. Hosts usually provide it;
+// otherwise ask git, and fall back to "unknown" outside a checkout.
+function buildCommit(): string {
+  const fromHost = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GITHUB_SHA;
+  if (fromHost) return fromHost.slice(0, 7);
+  try {
+    return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return "unknown";
+  }
+}
+
 const nextConfig: NextConfig = {
+  // Always inline the DSN, even when unset, so a build without one drops the
+  // browser monitoring import instead of reading it at run time. The version
+  // and build commit fill in feedback emails.
+  env: {
+    NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "",
+    NEXT_PUBLIC_APP_VERSION: version,
+    NEXT_PUBLIC_APP_BUILD: buildCommit(),
+  },
   poweredByHeader: false,
   images: {
     remotePatterns: [

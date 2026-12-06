@@ -126,6 +126,43 @@ bun run build
 bun run start
 ```
 
+## Report errors
+
+Error reporting is off unless you set a Sentry DSN. Without one, the build leaves the browser SDK out entirely, the server never loads it and nothing is sent, so development, tests and CI need no setup.
+
+| Variable | When | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SENTRY_DSN` | At build time | Turns on reporting for the browser, the Next.js server and the agent API route. Next.js inlines it into the build, so set it before `bun run build`. |
+| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | At build time, optional | Sentry's environment name. Defaults to `production`. |
+
+Events never carry note text, titles, agent keys, pairing codes or emails. The SDK collects no user, IP, header, cookie, body, query string or local-variable data. Each event is scrubbed again before it leaves: query strings and fragments are cut from URLs, and typing, click and console breadcrumbs are dropped. The browser SDK loads in its own chunk after startup, about 27 KB gzipped.
+
+The page's Content-Security-Policy adds the DSN's origin to `connect-src` automatically. The SDK chunk is loaded by Next.js's own scripts, so the nonce policy with `'strict-dynamic'` needs no `script-src` change.
+
+Convex functions report through Convex's built-in Sentry integration rather than the SDK. Set it up under the deployment's Settings → Integrations in the Convex dashboard; it needs the Convex Pro plan. Create that Sentry project with the Node.js platform.
+
+## Feedback and the agent-setup funnel
+
+The sidebar's **Send feedback** link opens an email prefilled with the app version, the build commit and the browser. It never includes note text or the page address. The address is the `CONTACT_EMAIL` placeholder in `src/config/site.ts`; set it before launch.
+
+To see how many people get an agent working, run the funnel report against a deployment. It reads only tables the app already keeps, so the browser tracks nothing:
+
+```sh
+npx convex run funnel:agentSetupFunnel '{"weeks": 8}'          # development deployment
+npx convex run --prod funnel:agentSetupFunnel '{"weeks": 8}'   # production
+```
+
+`funnel:agentSetupFunnel` is an internal query, so only the Convex CLI or dashboard can run it. It returns one row per UTC week (Monday first, up to 52) plus a `totals` row. Each setup code counts in the week it was created and in every stage it reached:
+
+| Field | Counts setup codes that |
+| --- | --- |
+| `created` | an owner made |
+| `accepted` | an agent redeemed, getting its own connection |
+| `firstRead` | led to that connection reading the note |
+| `firstEdit` | led to that connection editing the note |
+| `usedAfter7Days` | led to that connection being used 7 days or more after it was accepted |
+| `returnPending` | were accepted less than 7 days ago and not yet used again, so the last stage can't be judged yet |
+
 ## Deploy to production
 
 [Deploy Monotes to production](docs/deploy.md) covers the Convex production deployment, Vercel, every environment variable, the Google OAuth client, edge rate limits and a launch checklist. `scripts/deploy-wizard.sh` walks you through the steps that need your accounts.

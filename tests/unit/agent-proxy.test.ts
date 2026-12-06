@@ -16,6 +16,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   delete process.env.MONOTES_AGENT_API_ORIGIN;
   delete process.env.MONOTES_AGENT_PROXY_SECRET;
 });
@@ -112,10 +113,19 @@ describe("agent API proxy", () => {
   });
 
   it("answers 504 with resend guidance when the backend times out", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     fetchMock.mockRejectedValue(new DOMException("timed out", "TimeoutError"));
     const response = await forwardAgentRequest(patchRequest("{}"), ["notes", "Note000001"]);
     expect(response.status).toBe(504);
     expect(await response.json()).toMatchObject({ error: { code: "upstream_timeout" } });
+  });
+
+  it("logs and answers 502 when the backend can't be reached", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+    const response = await forwardAgentRequest(patchRequest("{}"), ["notes", "Note000001"]);
+    expect(response.status).toBe(502);
+    expect(logged).toHaveBeenCalledWith("[agent-proxy unavailable]", expect.any(TypeError));
   });
 
   it("forwards only the search and paging parameters", async () => {
