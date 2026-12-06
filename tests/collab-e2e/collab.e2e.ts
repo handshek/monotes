@@ -761,7 +761,7 @@ test("stop syncing keeps the note here as Local only, and another device keeps i
     await capture(page, testInfo, "stop-syncing-done-1280");
 
     // The other device sees the cloud copy go and keeps its own, with a notice.
-    await expect(other.getByText("It’s Local only here.")).toBeVisible({ timeout: 15_000 });
+    await expect(other.getByText("This device keeps its copy as Local only.", { exact: false })).toBeVisible({ timeout: 15_000 });
     await expect(other.getByRole("button", { name: "Local only" })).toBeVisible();
     await expect(editor(other)).toContainText("kept on both devices");
     await capture(other, testInfo, "stop-syncing-other-device-1280");
