@@ -36,3 +36,10 @@ _Avoid_: Collab note, shared note
 **Kept text**:
 Text Monotes set aside on this device instead of merging or discarding it, for the person to review.
 _Avoid_: Recovery, recovery copy
+
+**Trash**:
+Where a deleted note waits 30 days before Monotes erases it. A Local only note waits in its device's Trash; a Synced or connected note waits in the account's.
+_Avoid_: Bin, recycle bin, archive
+
+**Tombstone**:
+What a deleted note leaves in the cloud once its content is erased: its id and owner, with no text, so it can't come back by accident.

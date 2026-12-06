@@ -227,11 +227,11 @@ export async function claimNotes(account: string, cloudIds: string[]): Promise<v
 }
 
 /* A confirmed sign-in: show that account, and claim its notes from before owners existed. */
-export async function confirmSignIn(account: string, cloud: Pick<NoteCloud, "listNoteIds">) {
+export async function confirmSignIn(account: string, cloud: Pick<NoteCloud, "listNotes">) {
   if (readCurrentOwner() !== account) setCurrentOwner(account);
   try {
     await adoptOwnerlessNotes(getDB());
-    await claimNotes(account, await cloud.listNoteIds());
+    await claimNotes(account, (await cloud.listNotes()).map((note) => note.noteId));
   } catch {
     // Claimed on the next confirmed sign-in; the notes are safe meanwhile.
   }

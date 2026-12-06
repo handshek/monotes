@@ -90,6 +90,9 @@ function ConnectNote({ noteId, prepareConnect }: { noteId: string; prepareConnec
       case "too_large":
         toast.fail("This note is too large to share with agents.");
         return;
+      case "storage_full":
+        toast.fail("Your cloud storage is full, so this note can’t be shared with agents.");
+        return;
       default:
         toast.fail("Sign in to share this note with agents.");
     }

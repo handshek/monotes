@@ -32,6 +32,8 @@ import {
   textAtVersion,
   type CollabNote,
 } from "./lib/history";
+import { shareableAgentCheckpoint } from "./lib/retention";
+import { fitsStorage } from "./lib/usage";
 
 export type ApiResult = { status: number; body: Record<string, unknown> };
 
@@ -318,15 +320,21 @@ async function resolveEdits(
     return apiError(413, "note_too_large", "The note would exceed the maximum note size.");
   }
   const currentText = toText(note.content);
-  const checkpointId = await insertCheckpoint(ctx, {
-    note: note._id,
-    version: current,
-    text: note.content,
-    kind: "base",
-    reason: "before_agent_edit",
-    connectionId: connection._id,
-    createdAt: Date.now(),
-  });
+  if (!(await fitsStorage(ctx, note.userId, { notes: 0, chars: changes.newLength - currentText.length }))) {
+    return apiError(403, "storage_full", "The person's Monotes storage is full. Tell them; edits that shorten the note still work.");
+  }
+  const now = Date.now();
+  const checkpointId =
+    (await shareableAgentCheckpoint(ctx, note, now)) ??
+    (await insertCheckpoint(ctx, {
+      note: note._id,
+      version: current,
+      text: note.content,
+      kind: "base",
+      reason: "before_agent_edit",
+      connectionId: connection._id,
+      createdAt: now,
+    }));
   const { version } = await appendBatch(
     ctx,
     note,

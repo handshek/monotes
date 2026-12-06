@@ -4,6 +4,7 @@
  * them, so an agent can never grant itself access.
  */
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { getSignedInUserId } from "./lib/auth";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -64,12 +65,13 @@ export const createConnection = action({
     | { status: "created"; connectionId: Id<"agentConnections">; name: string; token: string }
     | { status: "signed_out" | "invalid_name" | "too_many" }
   > => {
+    // An action can't read the database; insertConnection refuses an account being deleted.
     const userId = await getAuthUserId(ctx);
     if (userId === null) return { status: "signed_out" };
     const cleaned = cleanConnectionName(name);
     if (!cleaned) return { status: "invalid_name" };
     const token = generateToken();
-    const result: { status: "created"; connectionId: Id<"agentConnections"> } | { status: "too_many" } =
+    const result: { status: "created"; connectionId: Id<"agentConnections"> } | { status: "too_many" | "signed_out" } =
       await ctx.runMutation(internal.agents.insertConnection, {
         userId,
         name: cleaned,
@@ -85,6 +87,8 @@ export const createConnection = action({
 export const insertConnection = internalMutation({
   args: { userId: v.id("users"), name: v.string(), tokenHash: v.string(), tokenPrefix: v.string() },
   handler: async (ctx, args) => {
+    const owner = await ctx.db.get(args.userId);
+    if (!owner || owner.deletingAt !== undefined) return { status: "signed_out" as const };
     if ((await activeConnections(ctx, args.userId)).length >= MAX_CONNECTIONS_PER_USER) {
       return { status: "too_many" as const };
     }
@@ -96,7 +100,7 @@ export const insertConnection = internalMutation({
 export const listConnections = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return [];
     const connections = await activeConnections(ctx, userId);
     return Promise.all(
@@ -117,7 +121,7 @@ export const listConnections = query({
 export const renameConnection = mutation({
   args: { connectionId: v.id("agentConnections"), name: v.string() },
   handler: async (ctx, { connectionId, name }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const connection = await ownedConnection(ctx, userId, connectionId);
     if (!connection) return { status: "missing" as const };
@@ -140,7 +144,7 @@ async function deleteGrants(ctx: MutationCtx, connectionId: Id<"agentConnections
 export const revokeConnection = mutation({
   args: { connectionId: v.id("agentConnections") },
   handler: async (ctx, { connectionId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const connection = await ownedConnection(ctx, userId, connectionId);
     if (!connection) return { status: "missing" as const };
@@ -153,7 +157,7 @@ export const revokeConnection = mutation({
 export const noteGrants = query({
   args: { noteId: v.string() },
   handler: async (ctx, { noteId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return null;
     const note = await findOwnedNote(ctx, userId, noteId);
     const connections = await activeConnections(ctx, userId);
@@ -178,7 +182,7 @@ export const setGrant = mutation({
     access: v.union(v.literal("none"), v.literal("read"), v.literal("edit")),
   },
   handler: async (ctx, { noteId, connectionId, access }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const connection = await ownedConnection(ctx, userId, connectionId);
     if (!connection) return { status: "missing" as const };

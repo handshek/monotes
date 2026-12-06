@@ -19,14 +19,15 @@ import {
   CommandLoading,
 } from "@/components/sodium/ui/command";
 import { HighlightedText } from "@/components/highlighted-text";
-import { summarizeNote, UNTITLED_NOTE } from "@/lib/note-summary";
+import { summarizeSearchResult, UNTITLED_NOTE } from "@/lib/note-summary";
 import { useNoteSearch } from "@/hooks/useNoteSearch";
 
 interface NotesSearchDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSelect: (id: string) => void;
-  returnFocusRef: RefObject<HTMLElement | null>;
+  /** What opened the search, found again when it closes. */
+  findOpener: () => HTMLElement | null;
 }
 
 function SearchResults({
@@ -80,17 +81,7 @@ function SearchResults({
                 }}
                 className="-mx-(--menu-px) flex min-w-0 flex-1 border-b border-line-faint px-(--menu-px) py-2"
               >
-                {query ? (
-                  <span className="line-clamp-3 break-words whitespace-pre-wrap">
-                    {note.content.trim() ? (
-                      <HighlightedText content={note.content} query={query} contextLines={1} />
-                    ) : (
-                      UNTITLED_NOTE
-                    )}
-                  </span>
-                ) : (
-                  <NoteRowSummary content={note.content} />
-                )}
+                <NoteRowSummary content={note.content} query={query} />
               </Link>
             </CommandItem>
           ))}
@@ -110,7 +101,7 @@ export default function NotesSearchDialog({
   open,
   onOpenChange,
   onSelect,
-  returnFocusRef,
+  findOpener,
 }: NotesSearchDialogProps) {
   const selectedNote = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -123,10 +114,10 @@ export default function NotesSearchDialog({
 
   // A chosen note takes focus in its editor; otherwise focus goes back to what opened the search.
   const focusAfterClose = () => {
-    const opener = returnFocusRef.current;
+    const opener = findOpener();
     const target = selectedNote.current
       ? document.querySelector<HTMLElement>('.cm-content[contenteditable="true"]')
-      : opener?.isConnected ? opener : document.querySelector<HTMLElement>('nav button[aria-label="Toggle sidebar"]');
+      : opener ?? document.querySelector<HTMLElement>('nav button[aria-label="Toggle sidebar"]');
     selectedNote.current = false;
     return target ?? true;
   };
@@ -152,13 +143,19 @@ export default function NotesSearchDialog({
   );
 }
 
-/** Without a query a result reads as the note's title, then the start of its text. */
-function NoteRowSummary({ content }: { content: string }) {
-  const { title, preview } = summarizeNote(content, 40);
+/** A result reads as the note's title, then the line that matched the query or the start of its text. */
+function NoteRowSummary({ content, query }: { content: string; query: string }) {
+  const { title, preview, titleMatch, snippet } = summarizeSearchResult(content, query, 40);
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="truncate text-text-1">{title ?? UNTITLED_NOTE}</span>
-      {preview && <span className="line-clamp-2 break-words text-text-2">{preview}</span>}
+      <span className="truncate text-text-1">
+        {titleMatch ? <HighlightedText {...titleMatch} /> : (title ?? UNTITLED_NOTE)}
+      </span>
+      {snippet ? (
+        <span className="line-clamp-2 break-words text-text-2"><HighlightedText {...snippet} /></span>
+      ) : (
+        preview && <span className="line-clamp-2 break-words text-text-2">{preview}</span>
+      )}
     </span>
   );
 }
