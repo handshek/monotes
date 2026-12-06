@@ -729,6 +729,9 @@ test("the agent setup fits a phone screen", async ({ page }, testInfo) => {
 
 test("signing in from a note's Agent access returns to that note", async ({ page }) => {
   const id = await createNote(page);
+  // An empty note is discarded on leaving it, so give it text first.
+  await editor(page).fill("Return plan");
+  await waitForStoredContent(page, id, "Return plan");
   await page.getByRole("button", { name: "Agent access", exact: true }).click();
   await page.getByRole("dialog", { name: "Agent access" }).getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(`/signin?redirectTo=%2F${id}`);
@@ -746,7 +749,8 @@ test("signing in from a note's Agent access returns to that note", async ({ page
   const landsOn = async (redirectTo: string) => {
     const response = await page.request.get(`/signin?redirectTo=${encodeURIComponent(redirectTo)}`, { maxRedirects: 0 });
     expect(response.status()).toBe(307);
-    const location = new URL(response.headers().location);
+    // The Location header may be relative; resolve it against this page.
+    const location = new URL(response.headers().location, page.url());
     expect(location.hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
     return location.pathname + location.search;
   };
