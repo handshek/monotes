@@ -184,7 +184,7 @@ export default function NotesSearchList() {
                           {formatRelativeTime(note.updatedAt)}
                         </time>
                         {" · "}
-                        {getWordCount(note.content)} words
+                        {note.words ?? getWordCount(note.content)} words
                       </ItemMeta>
                     )}
                   </Item>

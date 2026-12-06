@@ -149,5 +149,6 @@ Every error response is `{"error": {"code": "...", "message": "..."}}`.
 | `401 unauthorized` | Your access was removed, or the file is wrong. Ask the person to connect you again from the note's **Agent access**. |
 | `413` | The request or the resulting note is too large. Split the work into smaller edits. |
 | `429 rate_limited` | Wait the number of seconds in the `Retry-After` header, then retry. |
+| `403 forbidden`, `503 unavailable` | The Monotes site's agent API isn't set up correctly. Don't retry; tell the person, who runs or administers the site. |
 
 Human edits reach you only when you read the note again; Monotes doesn't notify you of them. `GET /api/agent/v1/me` (the example under **Your access**) shows which agent your access belongs to and how many notes it can use.

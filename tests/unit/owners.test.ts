@@ -24,7 +24,9 @@ const note = (id: string, owner: string, extra: Partial<NoteContent> = {}): Note
   cloudStatus: "local",
   ...extra,
 });
-const cloudHolding = (...ids: string[]) => ({ listNoteIds: async () => ids });
+const cloudHolding = (...ids: string[]) => ({
+  listNotes: async () => ids.map((noteId) => ({ noteId, head: "", words: 0, updatedAt: 1 })),
+});
 
 beforeEach(async () => {
   localStorage.clear();
@@ -80,7 +82,7 @@ describe("current owner", () => {
   });
 
   it("still moves when the claim can't run", async () => {
-    await confirmSignIn(A, { listNoteIds: () => Promise.reject(new Error("offline")) });
+    await confirmSignIn(A, { listNotes: () => Promise.reject(new Error("offline")) });
     expect(readCurrentOwner()).toBe(A);
   });
 });
