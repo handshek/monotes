@@ -148,7 +148,8 @@ function Toaster({inline, limit = 3, manager = toastManager, className}: Toaster
     className={cn(
       'group/toasts @container/toast flex w-full flex-col-reverse gap-2',
       // On phones the stack spans the width 16px in and clears the home indicator; from sm it is 360px at the bottom end.
-      inline ? 'relative' : 'fixed z-(--z-overlay) end-0 bottom-0 p-4 pb-[max(var(--space-4),env(safe-area-inset-bottom))] sm:end-6 sm:bottom-6 sm:w-(--toast) sm:p-0',
+      // Empty, it drops its padding, so it doesn't sit as an invisible band over taps at the bottom of a phone screen.
+      inline ? 'relative' : 'fixed z-(--z-overlay) end-0 bottom-0 p-4 pb-[max(var(--space-4),env(safe-area-inset-bottom))] empty:p-0 sm:end-6 sm:bottom-6 sm:w-(--toast) sm:p-0',
       className,
     )}
   >

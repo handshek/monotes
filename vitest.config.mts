@@ -8,6 +8,7 @@ export default defineConfig({
   test: {
     include: ["tests/unit/**/*.test.ts"],
     environment: "edge-runtime",
+    setupFiles: ["tests/unit/scheduled-functions-guard.ts"],
     server: { deps: { inline: ["convex-test"] } },
   },
 });

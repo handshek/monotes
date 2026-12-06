@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useConvex } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/sodium/ui/toast";
 import { collab } from "@codemirror/collab";
@@ -10,9 +11,10 @@ import { markdown } from "@codemirror/lang-markdown";
 import { Compartment, EditorSelection, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { basicSetup } from "@uiw/codemirror-extensions-basic-setup";
-import { vim } from "@replit/codemirror-vim";
+import { startInsertWhenEmpty, vimWithMode, type VimMode } from "@/lib/vim-mode";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
 import { clickableLinks } from "./clickable-links";
+import { escapeThenTabLeaves, TAB_FOCUS_HINT, TAB_FOCUS_HINT_ID } from "@/lib/editor-tab-focus";
 import NotesMetadataBar from "./notes-metadata-bar";
 import RecoveryNotice from "./recovery-notice";
 import WelcomeDialog from "./welcome-dialog";
@@ -25,10 +27,25 @@ import { useVimCommands } from "@/hooks/useVimCommands";
 import { agentMarks } from "@/lib/collab/agent-marks";
 import { CollabSession, type SessionStatus } from "@/lib/collab/session";
 import type { RestoreReadiness } from "./note-history-dialog";
-import { forgetLocalNote, markConnected } from "@/lib/collab/store";
+import { endConnection, forgetLocalNote, markConnected, type EditorText } from "@/lib/collab/store";
+import { api } from "../../../convex/_generated/api";
 import { convexTransport } from "@/lib/collab/transport";
 
 const alertClass = "mb-4";
+
+type DisconnectStatus = Exclude<FunctionReturnType<typeof api.collab.disconnect>["status"], "disconnected">;
+
+const DISCONNECT_PROBLEMS: Record<DisconnectStatus, string> = {
+  signed_out: "Sign in to stop live editing.",
+  deleted: "This note was deleted from your cloud account.",
+  missing: "This note isn’t in your cloud account.",
+  epoch_changed: "This note was connected again on another device. Reopen it and try again.",
+};
+
+function editorText(session: CollabSession | null): EditorText | undefined {
+  const visible = session?.currentText();
+  return session && visible !== null && visible !== undefined ? { visible, confirmed: session.confirmedText() } : undefined;
+}
 const fallbackClass = "mb-4 whitespace-pre-wrap px-2 type-body text-text-1";
 
 interface CollabNoteEditorProps {
@@ -75,10 +92,27 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
     setup: new Compartment(),
     tabSize: new Compartment(),
     readOnly: new Compartment(),
+    placeholder: new Compartment(),
   });
   const [generation, setGeneration] = useState(0);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [status, setStatus] = useState<SessionStatus | null>(null);
+  // Set while this tab stops live editing, so the server's answer isn't
+  // reported as a stop made on another device.
+  const stoppingRef = useRef(false);
+
+  /* Live editing ended elsewhere: become the ordinary note the server now holds. */
+  const adoptOrdinary = useCallback(
+    async (editor?: EditorText) => {
+      const cloud = await convex.query(api.collab.openContent, { noteId });
+      if (!cloud || cloud.epoch) return false;
+      const changed = await endConnection(noteId, epoch, cloud, editor);
+      if (changed) toast("Live editing was stopped on another device. This note is Synced.");
+      return changed;
+    },
+    [convex, noteId, epoch],
+  );
+  const [vimMode, setVimMode] = useState<VimMode>("normal");
 
   const handleSave = useCallback(() => {
     const session = sessionRef.current;
@@ -118,12 +152,23 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
           toast.warn("Some changes couldn’t be merged. Monotes kept them for you to review.");
           if (!cancelled) setGeneration((value) => value + 1);
         },
+        onDisconnected: () => {
+          if (stoppingRef.current) return;
+          void adoptOrdinary(editorText(session)).catch(() => {
+            if (!cancelled) setPhase({ kind: "unavailable", reason: "offline" });
+          });
+        },
       });
       if (cancelled) {
         if (opened.kind === "ready") opened.session.dispose();
         return;
       }
       if (opened.kind === "deleted") return setPhase({ kind: "deleted" });
+      if (opened.kind === "disconnected") {
+        // Unsent queues from this device are kept as Kept text.
+        if (!(await adoptOrdinary())) setPhase({ kind: "unavailable", reason: "missing" });
+        return;
+      }
       if (opened.kind === "unavailable") return setPhase({ kind: "unavailable", reason: opened.reason });
       if (opened.kind === "epoch_changed") {
         // The note was connected again elsewhere; switch this device to it.
@@ -133,16 +178,17 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
       }
       session = opened.session;
       const current = settingsRef.current;
-      const { vim: vimCompartment, setup, tabSize, readOnly } = compartments.current;
+      const { vim: vimCompartment, setup, tabSize, readOnly, placeholder: hint } = compartments.current;
       view = new EditorView({
         parent: containerRef.current ?? undefined,
         state: EditorState.create({
           doc: opened.doc,
           extensions: [
-            vimCompartment.of(current.vimMode ? vim() : []),
-            placeholder(notePlaceholder()),
+            vimCompartment.of(current.vimMode ? vimWithMode(setVimMode) : []),
+            hint.of(placeholder(notePlaceholder(current.vimMode))),
             setup.of(setupOptions(current)),
             keymap.of([indentWithTab]),
+            escapeThenTabLeaves,
             markdown(),
             clickableLinks(),
             ...editorThemeExtensions(),
@@ -172,6 +218,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
         effects: EditorView.scrollIntoView(end, { y: "center" }),
         annotations: Transaction.addToHistory.of(false),
       });
+      startInsertWhenEmpty(view);
       setPhase({ kind: "ready" });
     };
     start().catch(() => {
@@ -190,15 +237,16 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
       if (sessionRef.current === session) sessionRef.current = null;
       if (viewRef.current === view) viewRef.current = null;
     };
-  }, [noteId, epoch, transport, generation]);
+  }, [noteId, epoch, transport, generation, adoptOrdinary]);
 
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
-    const { vim: vimCompartment, setup, tabSize } = compartments.current;
+    const { vim: vimCompartment, setup, tabSize, placeholder: hint } = compartments.current;
     view.dispatch({
       effects: [
-        vimCompartment.reconfigure(settings.vimMode ? vim() : []),
+        vimCompartment.reconfigure(settings.vimMode ? vimWithMode(setVimMode) : []),
+        hint.reconfigure(placeholder(notePlaceholder(settings.vimMode))),
         setup.reconfigure(setupOptions(settings)),
         tabSize.reconfigure(EditorState.tabSize.of(settings.tabSize)),
       ],
@@ -217,6 +265,25 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
     sessionRef.current?.appendText(text);
   }, []);
 
+  /*
+   * Stop live editing from this tab: send what it can, end collaboration on
+   * the server, then switch to the ordinary editor without losing typing.
+   */
+  const stopLiveEditing = useCallback(async () => {
+    if (!navigator.onLine) throw new Error("Connect to the internet to stop live editing");
+    const session = sessionRef.current;
+    stoppingRef.current = true;
+    try {
+      await session?.flush();
+      const result = await convex.mutation(api.collab.disconnect, { noteId, epoch });
+      if (result.status !== "disconnected") throw new Error(DISCONNECT_PROBLEMS[result.status]);
+      await endConnection(noteId, epoch, result, editorText(session));
+    } catch (error) {
+      stoppingRef.current = false;
+      throw error instanceof Error && error.message ? error : new Error("Couldn’t stop live editing. Try again.");
+    }
+  }, [convex, noteId, epoch]);
+
   const flushForRestore = useCallback(async (): Promise<RestoreReadiness> => {
     const session = sessionRef.current;
     if (!session) return { ok: false, reason: "unsent" };
@@ -231,12 +298,14 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
       style={{ "--editor-font-size": `${settings.fontSize}px` } as CSSProperties}
     >
       <WelcomeDialog />
+      <p id={TAB_FOCUS_HINT_ID} className="sr-only">{TAB_FOCUS_HINT}</p>
       <div className="py-12">
         <NotesMetadataBar
           lastEdited={lastEdited}
           cloudStatus="synced"
           noteId={noteId}
-          connected={{ status, epoch, flushForRestore }}
+          connected={{ status, epoch, flushForRestore, stopLiveEditing }}
+          vimMode={settings.vimMode ? vimMode : undefined}
         />
         {status?.storageError && (
           <Alert status="fail" className={alertClass}>

@@ -1,6 +1,7 @@
 import { ChangeSet, Text } from "@codemirror/state";
 import { readCurrentOwner } from "@/lib/current-owner";
 import { getDB, type CollabClientRecord, type NoteContent, type RecoveryRecord } from "@/lib/local-db";
+import type { CloudVersion } from "@/lib/note-cloud";
 
 export async function listClients(noteId: string): Promise<CollabClientRecord[]> {
   return getDB().collabClients.where("noteId").equals(noteId).toArray();
@@ -21,8 +22,14 @@ function nextDerivedClock() {
 export async function saveClientState(record: CollabClientRecord, visibleText: string): Promise<void> {
   const db = getDB();
   await db.transaction("rw", db.collabClients, db.notes, db.recoveries, async () => {
-    await db.collabClients.put(record);
     const note = await db.notes.get(record.noteId);
+    if (note && !note.collab) {
+      // Live editing stopped while this tab was closing. Nothing reads its
+      // queue any more, so keep text the ordinary note doesn't hold.
+      await keepAfterDisconnect(note, visibleText);
+      return;
+    }
+    await db.collabClients.put(record);
     if (!note || !note.collab || note.collab.epoch !== record.epoch) return;
     const foreignWrite = note.localRevision?.actor !== "collab" || note.localRevision.clock !== note.collab.derivedClock;
     if (foreignWrite && note.content !== visibleText && note.content !== record.text) {
@@ -92,6 +99,71 @@ export async function markConnected(noteId: string, epoch: string, serverText: s
   });
 }
 
+/* Keep text an ordinary note doesn't hold, once. Call inside a transaction on notes and recoveries. */
+async function keepAfterDisconnect(note: NoteContent, text: string) {
+  if (text === note.content || !text.trim()) return;
+  const db = getDB();
+  if (await db.recoveries.where("noteId").equals(note.id).filter((kept) => kept.text === text).count()) return;
+  await db.recoveries.add({ noteId: note.id, text, reason: "after_disconnect", createdAt: Date.now() });
+}
+
+/* What an open editor shows, and the server text it has confirmed. */
+export interface EditorText {
+  visible: string;
+  confirmed: string;
+}
+
+/*
+ * Live editing stopped: turn the connected row back into an ordinary Synced
+ * note at the server's final text. Typing the open editor made on top of
+ * that exact text stays in the editor and uploads as an ordinary edit. Any
+ * other unsent text, from this editor or another tab's queue, is kept.
+ * Returns false if the row was already converted.
+ */
+export async function endConnection(
+  noteId: string,
+  epoch: string,
+  server: CloudVersion,
+  editor?: EditorText,
+): Promise<boolean> {
+  const db = getDB();
+  return db.transaction("rw", [db.notes, db.collabClients, db.recoveries, db.pendingUploads], async () => {
+    const note = await db.notes.get(noteId);
+    if (!note?.collab || note.collab.epoch !== epoch) {
+      // Another tab converted it first; keep what this editor shows that the note doesn't.
+      if (note && !note.collab && editor) await keepAfterDisconnect(note, editor.visible);
+      return false;
+    }
+    const keepTyping = !!editor && editor.confirmed === server.content && editor.visible !== server.content;
+    const content = keepTyping ? editor.visible : server.content;
+    const kept = new Set([server.content, content]);
+    const keep = async (text: string | null) => {
+      if (text === null || kept.has(text) || !text.trim()) return;
+      kept.add(text);
+      await db.recoveries.add({ noteId, text, reason: "after_disconnect", createdAt: Date.now() });
+    };
+    if (editor) await keep(editor.visible);
+    for (const record of await db.collabClients.where("noteId").equals(noteId).toArray()) {
+      if (record.unconfirmed.length > 0) await keep(queuedText(record));
+    }
+    await db.collabClients.where("noteId").equals(noteId).delete();
+    const clock = nextDerivedClock();
+    const ordinary: NoteContent = {
+      ...note,
+      content,
+      updatedAt: Math.max(server.updatedAt, clock),
+      cloudStatus: "synced",
+      cloudRevision: server.revision,
+      localRevision: { clock, actor: "" },
+    };
+    delete ordinary.collab;
+    await db.notes.put(ordinary);
+    if (keepTyping) await db.pendingUploads.put({ noteId, clock });
+    else await db.pendingUploads.delete(noteId);
+    return true;
+  });
+}
+
 /* Copy a legacy cloud note onto this device so it can be opened. */
 export async function hydrateCloudNote(noteId: string, content: string, updatedAt: number, cloudRevision: number) {
   const db = getDB();
@@ -103,9 +175,10 @@ export async function hydrateCloudNote(noteId: string, content: string, updatedA
 
 export async function forgetLocalNote(noteId: string) {
   const db = getDB();
-  await db.transaction("rw", db.notes, db.collabClients, db.recoveries, async () => {
+  await db.transaction("rw", [db.notes, db.collabClients, db.recoveries, db.pendingUploads], async () => {
     await db.notes.delete(noteId);
     await db.collabClients.where("noteId").equals(noteId).delete();
     await db.recoveries.where("noteId").equals(noteId).delete();
+    await db.pendingUploads.delete(noteId);
   });
 }
