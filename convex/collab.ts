@@ -12,6 +12,7 @@ import {
   STEPS_PAGE_SIZE,
   composeDescs,
   isHumanClientId,
+  isNoteId,
   lateHumanOverlap,
   normalizeLineEndings,
   parseChanges,
@@ -36,9 +37,8 @@ import {
   textAtVersion,
 } from "./lib/history";
 import { insertNote, patchNote } from "./lib/noteListing";
+import { reserveStorage, storageChange } from "./lib/usage";
 import { markDeleted, UNDELETED } from "./deletion";
-
-const NOTE_ID_PATTERN = /^[0-9A-Za-z]{10}$/;
 
 const isAgentClient = (clientId: string) => clientId.startsWith("agent:");
 
@@ -136,6 +136,11 @@ export const stepsSince = query({
       bytes += batchBytes(batch);
       if (batches.length > 0 && (batches.length >= STEPS_PAGE_SIZE || bytes > STEPS_PAGE_BYTES)) break;
       batches.push(batch);
+    }
+    // Retention removed the updates after `since`; the client starts again
+    // from the current text, keeping any unsent typing aside.
+    if (batches.length === 0 ? since < note.collab.version : batches[0].fromVersion > since) {
+      return { status: "invalid_base" as const };
     }
     const agentIds = batches.flatMap((batch) =>
       batch.author.kind === "agent" ? [batch.author.connectionId] : [],
@@ -300,7 +305,7 @@ export const enable = mutation({
   handler: async (ctx, args) => {
     const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
-    if (!NOTE_ID_PATTERN.test(args.noteId)) return { status: "invalid" as const };
+    if (!isNoteId(args.noteId)) return { status: "invalid" as const };
     const localText = normalizeLineEndings(args.localText);
     if (localText.length > MAX_NOTE_CHARS) return { status: "too_large" as const };
     const existing = await findOwnedNote(ctx, userId, args.noteId);
@@ -328,6 +333,7 @@ export const enable = mutation({
     const chosen = cloud && diverged && args.choice === "cloud" ? cloud.text : localText;
     // The chosen copy (possibly an older cloud copy) must fit before anything is written.
     if (chosen.length > MAX_NOTE_CHARS) return { status: "too_large" as const };
+    if (!(await reserveStorage(ctx, userId, storageChange(existing, chosen)))) return { status: "storage_full" as const };
     const now = Date.now();
     const epoch = crypto.randomUUID();
     const collab = { epoch, version: 0, enabledAt: now };

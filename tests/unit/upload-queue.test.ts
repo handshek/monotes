@@ -6,6 +6,7 @@ import { createDraft } from "../../src/lib/local-drafts";
 import { saveNote } from "../../src/lib/local-notes";
 import { UploadQueue, type NoteLock } from "../../src/lib/upload-queue";
 import { MemoryCloud } from "./memory-cloud";
+import { MAX_NOTE_CHARS } from "../../convex/lib/collabCore";
 
 const NOTE = "Note000001";
 const ACCOUNT = "user_a";
@@ -158,6 +159,24 @@ describe("UploadQueue", () => {
     await settled();
     expect(cloud.uploads).toEqual(["first", "second"]);
     expect(cloud.rows.get(NOTE)?.content).toBe("second");
+  });
+
+  it("stops sending a note the server refuses as too long, and sends it again once it is shorter", async () => {
+    const tooLong = "a".repeat(MAX_NOTE_CHARS + 1);
+    await getDB().notes.put(row("old"));
+    await type(row("old"), tooLong);
+    const cloud = new MemoryCloud();
+    const upload = vi.spyOn(cloud, "upload");
+    const queue = startQueue(cloud);
+    await vi.waitFor(() => expect(queue.statusOf(NOTE)).toBe("too_large"));
+    await wait(timing.retryMaxMs * 2);
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(await pending()).toBeDefined();
+
+    await type((await getDB().notes.get(NOTE))!, "short again");
+    await settled();
+    expect(cloud.uploads).toEqual(["short again"]);
+    expect(queue.statusOf(NOTE)).toBe("synced");
   });
 
   it("drops the marker of a deleted note", async () => {

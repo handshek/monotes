@@ -11,8 +11,23 @@ export interface UploadTiming {
 
 const TIMING: UploadTiming = { debounceMs: 3_000, retryBaseMs: 5_000, retryMaxMs: 60_000 };
 
+/* Uploads the server refused for a reason retrying can't fix; a new edit tries again. */
+export type UploadRefusal = Extract<UploadResult["status"], "too_large" | "storage_full" | "invalid">;
+
+const REFUSAL_MESSAGES: Record<UploadRefusal, string> = {
+  too_large: "This note is over 200,000 characters. Shorten it to sync.",
+  storage_full: "Your cloud storage is full, so this note stays on this device.",
+  invalid: "This note can’t be synced.",
+};
+
+class UploadRefused extends Error {
+  constructor(readonly reason: UploadRefusal) {
+    super(REFUSAL_MESSAGES[reason]);
+  }
+}
+
 /* Where a Synced note's text stands. Synced only when the cloud holds this text. */
-export type UploadStatus = "synced" | "syncing" | "waiting" | "sign_in";
+export type UploadStatus = "synced" | "syncing" | "waiting" | "sign_in" | UploadRefusal;
 
 /* Runs a task while holding a note's lock. Resolves false if another tab holds it. */
 export type NoteLock = (noteId: string, task: () => Promise<void>) => Promise<boolean>;
@@ -44,6 +59,7 @@ export class UploadQueue {
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private seen = new Map<string, number>();
   private failures = new Map<string, number>();
+  private refused = new Map<string, UploadRefusal>();
   private running = new Set<string>();
   private urgent = new Set<string>();
   // Requests from the open note that arrived before the session was confirmed.
@@ -83,6 +99,8 @@ export class UploadQueue {
 
   statusOf = (noteId: string): UploadStatus => {
     if (!this.seen.has(noteId)) return "synced";
+    const refusal = this.refused.get(noteId);
+    if (refusal) return refusal;
     if (!this.isOnline() || this.failures.has(noteId)) return "waiting";
     return this.account ? "syncing" : "sign_in";
   };
@@ -200,12 +218,14 @@ export class UploadQueue {
       if (!present.has(noteId)) {
         this.seen.delete(noteId);
         this.failures.delete(noteId);
+        this.refused.delete(noteId);
       }
     }
     for (const { noteId, clock } of markers) {
       if (this.seen.get(noteId) === clock) continue;
       this.seen.set(noteId, clock);
       this.failures.delete(noteId);
+      this.refused.delete(noteId);
       this.schedule(noteId, this.loaded && !this.urgent.has(noteId) ? this.timing.debounceMs : 0);
     }
     this.loaded = true;
@@ -215,6 +235,7 @@ export class UploadQueue {
   private runAll = () => {
     for (const noteId of this.seen.keys()) {
       this.failures.delete(noteId);
+      this.refused.delete(noteId);
       this.schedule(noteId, 0);
     }
     this.publish();
@@ -244,7 +265,13 @@ export class UploadQueue {
       const ran = await this.lock(noteId, async () => { waiting = await this.uploadMarked(noteId); });
       if (this.failures.delete(noteId)) this.publish();
       if (!ran || (!waiting && (await getDB().pendingUploads.get(noteId)))) delayMs = this.timing.debounceMs;
-    } catch {
+    } catch (error) {
+      if (error instanceof UploadRefused) {
+        // The marker stays, so the next edit (a shorter note) is sent again.
+        this.refused.set(noteId, error.reason);
+        this.publish();
+        return;
+      }
       const failures = (this.failures.get(noteId) ?? 0) + 1;
       this.failures.set(noteId, failures);
       delayMs = Math.min(this.timing.retryBaseMs * 2 ** (failures - 1), this.timing.retryMaxMs);
@@ -287,6 +314,8 @@ export class UploadQueue {
         return;
       case "signed_out":
         throw new Error("Sign in to sync this note");
+      default:
+        throw new UploadRefused(result.status);
     }
   }
 }

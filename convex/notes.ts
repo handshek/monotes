@@ -3,7 +3,9 @@ import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { UNDELETED } from "./deletion";
+import { MAX_NOTE_CHARS, isNoteId } from "./lib/collabCore";
 import { insertNote, patchNote, writeListing } from "./lib/noteListing";
+import { reserveStorage, storageChange } from "./lib/usage";
 
 /*
  * Upload an ordinary note, checking it was edited from the latest cloud text.
@@ -24,6 +26,9 @@ export const uploadNote = mutation({
   handler: async (ctx, args) => {
     const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
+    if (!isNoteId(args.noteId)) return { status: "invalid" as const };
+    // The same limit as a connected note, so any Synced note can be connected.
+    if (args.content.length > MAX_NOTE_CHARS) return { status: "too_large" as const };
 
     const existing = await ctx.db
       .query("notes")
@@ -33,6 +38,9 @@ export const uploadNote = mutation({
       .first();
 
     if (!existing) {
+      if (!(await reserveStorage(ctx, userId, storageChange(null, args.content)))) {
+        return { status: "storage_full" as const };
+      }
       await insertNote(ctx, {
         userId,
         noteId: args.noteId,
@@ -57,6 +65,10 @@ export const uploadNote = mutation({
       }
     }
 
+    // Reusing an erased note stores it again, so it counts as a new note.
+    if (!(await reserveStorage(ctx, userId, storageChange(existing, args.content)))) {
+      return { status: "storage_full" as const };
+    }
     await patchNote(ctx, existing, {
       content: args.content,
       updatedAt: args.updatedAt,
