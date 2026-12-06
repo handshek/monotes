@@ -15,6 +15,8 @@ export const checkpointReason = v.union(
   v.literal("before_restore"),
   v.literal("unchosen_copy"),
   v.literal("late_overlap_draft"),
+  // A periodic checkpoint kept by retention as its day's saved version.
+  v.literal("daily"),
 );
 
 export const grantAccess = v.union(v.literal("read"), v.literal("edit"));
@@ -26,6 +28,9 @@ const schema = defineSchema({
     emailVerificationTime: v.optional(v.number()),
     image: v.optional(v.string()),
     name: v.optional(v.string()),
+    // Set when the person deletes their account; it reads as signed out
+    // while convex/account.ts erases everything it owns.
+    deletingAt: v.optional(v.number()),
   }).index("email", ["email"]),
   notes: defineTable({
     userId: v.id("users"),
@@ -33,6 +38,10 @@ const schema = defineSchema({
     content: v.string(),
     updatedAt: v.number(),
     deletedAt: v.optional(v.number()),
+    // A deleted note's content and history are erased once this time passes
+    // (convex/deletion.ts), leaving a tombstone with purgedAt set instead.
+    purgeAt: v.optional(v.number()),
+    purgedAt: v.optional(v.number()),
     // Bumped by every whole-note write, so a device that hasn't seen the
     // latest text can't overwrite it. Absent means 0.
     revision: v.optional(v.number()),
@@ -47,7 +56,22 @@ const schema = defineSchema({
     ),
   })
     .index("by_user", ["userId"])
-    .index("by_user_and_noteId", ["userId", "noteId"]),
+    .index("by_user_and_noteId", ["userId", "noteId"])
+    .index("by_purge_at", ["purgeAt"])
+    .index("by_user_and_purge_at", ["userId", "purgeAt"]),
+  // What a list of notes shows, kept apart from the note so listing an
+  // account's notes never reads their text. Written with every change to a
+  // note (convex/lib/noteListing.ts); a deleted note has none.
+  noteListings: defineTable({
+    userId: v.id("users"),
+    note: v.id("notes"),
+    noteId: v.string(),
+    head: v.string(),
+    words: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_note", ["note"])
+    .index("by_user_updated", ["userId", "updatedAt"]),
   // Accepted updates; each batch covers versions fromVersion+1..toVersion.
   noteSteps: defineTable({
     note: v.id("notes"),
@@ -71,7 +95,11 @@ const schema = defineSchema({
     createdAt: v.number(),
   })
     .index("by_note_kind_version", ["note", "kind", "version"])
-    .index("by_note", ["note"]),
+    .index("by_note", ["note"])
+    // Retention: the newest base checkpoint before a cutoff, and the notes
+    // whose checkpoints just aged out.
+    .index("by_note_kind_created", ["note", "kind", "createdAt"])
+    .index("by_created", ["createdAt"]),
   // Checkpoint text lives apart from its metadata so listing checkpoints
   // never reads every stored copy of the note.
   noteCheckpointBodies: defineTable({ text: v.string() }),
@@ -162,6 +190,12 @@ const schema = defineSchema({
     checkpointId: v.optional(v.id("noteCheckpoints")),
     createdAt: v.number(),
   }).index("by_note", ["note"]),
+  // Cloud storage counted against each account's quota (lib/usage.ts).
+  accountUsage: defineTable({
+    userId: v.id("users"),
+    notes: v.number(),
+    chars: v.number(),
+  }).index("by_user", ["userId"]),
   agentRateWindows: defineTable({
     connectionId: v.id("agentConnections"),
     windowStart: v.number(),

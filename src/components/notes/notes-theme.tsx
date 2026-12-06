@@ -22,6 +22,8 @@ export const cmAppearanceTheme = EditorView.theme(
     // Vim's block cursor covers a character cell and is placed on the placeholder's first child,
     // so while it shows, a one-character spacer takes the cell and the words stay readable.
     ".cm-placeholder-gap": { display: "none" },
+    ".cm-placeholder": { color: "var(--text-3)" },
+    ".cm-placeholder-hint": { display: "block", marginTop: "var(--space-2)" },
     "&:has(.cm-fat-cursor) .cm-placeholder-gap": { display: "inline" },
     // Line numbers sit behind a rule; the current line's number reads in ink, not a wash.
     ".cm-gutters": {
@@ -104,12 +106,27 @@ export function editorThemeExtensions() {
   ];
 }
 
-/** An empty note's placeholder, with the spacer Vim's block cursor sits on (see .cm-placeholder-gap). */
-export function notePlaceholder(): HTMLElement {
+const VIM_HINT = [
+  "Vim is on. Esc switches to Normal mode, i goes back to typing and :w saves.",
+  "Turn Vim off in Settings, under Editor.",
+];
+
+/**
+ * An empty note's placeholder, with the spacer Vim's block cursor sits on (see .cm-placeholder-gap). With Vim on it
+ * also teaches the few keys a newcomer needs, until the first character is typed.
+ */
+export function notePlaceholder(vimMode: boolean): HTMLElement {
   const element = document.createElement("span");
   const gap = document.createElement("span");
   gap.className = "cm-placeholder-gap";
   gap.textContent = "\u00a0";
   element.append(gap, "Start typing");
+  if (!vimMode) return element;
+  for (const line of VIM_HINT) {
+    const hint = document.createElement("span");
+    hint.className = "cm-placeholder-hint";
+    hint.textContent = line;
+    element.append(hint);
+  }
   return element;
 }

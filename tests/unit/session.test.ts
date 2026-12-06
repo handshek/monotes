@@ -20,6 +20,7 @@ import {
 import { getDB, type CollabClientRecord } from "../../src/lib/local-db";
 import { agentMarks } from "../../src/lib/collab/agent-marks";
 import { CollabSession, type SessionStatus, type SessionTiming } from "../../src/lib/collab/session";
+import { endConnection } from "../../src/lib/collab/store";
 import type { CollabTransport, HeadResult, PushArgs, PushResult } from "../../src/lib/collab/transport";
 
 const NOTE = "Note000001";
@@ -34,10 +35,14 @@ class FakeServer implements CollabTransport {
   online = true;
   loseNextAck = false;
   deleted = false;
+  /* Live editing stopped: the note is ordinary on the server. */
+  ended = false;
   pushDelayMs = 0;
   /* Number of upcoming pushes that throw instead of answering. */
   throwNext = 0;
   batchBytes: number[] = [];
+  /* Versions before this were removed by retention, as on the server. */
+  historyFrom = 0;
   beforePush: ((args: PushArgs) => Promise<void> | void) | null = null;
   private watchers = new Set<(head: HeadResult) => void>();
   private waiting: (() => void)[] = [];
@@ -61,17 +66,21 @@ class FakeServer implements CollabTransport {
   private notify() {
     const head: HeadResult = this.deleted
       ? { status: "deleted" }
-      : { status: "ok", epoch: EPOCH, version: this.version };
+      : this.ended
+        ? { status: "not_collab" }
+        : { status: "ok", epoch: EPOCH, version: this.version };
     for (const watcher of this.watchers) watcher(head);
   }
   async snapshot() {
     await this.connection();
     if (this.deleted) return { status: "deleted" as const };
+    if (this.ended) return { status: "not_collab" as const };
     return { status: "ok" as const, epoch: EPOCH, version: this.version, text: this.text() };
   }
   async stepsSince(_noteId: string, _epoch: string, since: number) {
     await this.connection();
     if (this.deleted) return { status: "deleted" as const };
+    if (since < this.historyFrom) return { status: "invalid_base" as const };
     return {
       status: "ok" as const,
       version: this.version,
@@ -95,6 +104,8 @@ class FakeServer implements CollabTransport {
       throw new Error("[CONVEX M(collab:pushUpdates)] Server Error");
     }
     if (this.deleted) return { status: "error", code: "deleted" };
+    if (this.ended) return { status: "error", code: "not_collab" };
+    if (args.baseVersion < this.historyFrom) return { status: "error", code: "too_far_behind" };
     const over = this.updates.slice(args.baseVersion);
     const submitted = args.updates.map((update) => ({ seq: update.seq, changes: ChangeSet.fromJSON(JSON.parse(update.changes)) }));
     const baseLength = composeDescs(over)?.length ?? this.doc.length;
@@ -121,6 +132,10 @@ class FakeServer implements CollabTransport {
     this.updates.push({ version: this.updates.length + 1, clientId, seq, changes, author });
     if (author === "user") this.lastSeq.set(clientId, seq);
     queueMicrotask(() => this.notify());
+  }
+  end() {
+    this.ended = true;
+    this.notify();
   }
   agentInsert(at: number, text: string) {
     this.accept("agent:1", 0, ChangeSet.of({ from: at, insert: text }, this.doc.length), "agent");
@@ -162,7 +177,7 @@ beforeEach(async () => {
   sessionStorage.clear();
   const db = getDB();
   await db.open();
-  await Promise.all([db.notes.clear(), db.collabClients.clear(), db.recoveries.clear()]);
+  await Promise.all([db.notes.clear(), db.collabClients.clear(), db.recoveries.clear(), db.pendingUploads.clear()]);
   await db.notes.put({ id: NOTE, owner: "local", content: "", updatedAt: 1, cloudStatus: "synced", collab: { epoch: EPOCH } });
 });
 
@@ -175,10 +190,12 @@ async function openEditor(server: FakeServer, timing: Partial<SessionTiming> = {
   const statuses: SessionStatus[] = [];
   const agentEdits: string[] = [];
   const resets: number[] = [];
+  const disconnects: number[] = [];
   const opened = await CollabSession.open(NOTE, EPOCH, server, {
     onStatus: (status) => statuses.push(status),
     onAgentEdit: (name) => agentEdits.push(name),
     onReset: () => resets.push(1),
+    onDisconnected: () => disconnects.push(1),
   }, timing);
   if (opened.kind !== "ready") throw new Error(`open failed: ${opened.kind}`);
   const session = opened.session;
@@ -196,7 +213,7 @@ async function openEditor(server: FakeServer, timing: Partial<SessionTiming> = {
   views.push(view);
   sessions.push(session);
   session.attach(view);
-  return { session, view, statuses, agentEdits, resets, clientId: opened.clientId };
+  return { session, view, statuses, agentEdits, resets, disconnects, clientId: opened.clientId };
 }
 
 function type(view: EditorView, text: string, at = view.state.doc.length) {
@@ -393,6 +410,27 @@ describe("collaboration session", () => {
     server.setOnline(true);
     await vi.waitFor(async () => expect((await getDB().recoveries.toArray()).map((item) => item.reason)).toContain("deleted"));
     expect(editor.statuses.at(-1)?.connection).toBe("deleted");
+  });
+
+  it("starts again from the current text when retention removed the history after its version, keeping unsent typing", async () => {
+    const server = new FakeServer("shared");
+    const editor = await openEditor(server);
+    await settle();
+    server.setOnline(false);
+    type(editor.view, " offline words");
+    for (const word of [" one", " two", " three"]) server.agentInsert(server.doc.length, word);
+    server.historyFrom = server.version;
+    server.setOnline(true);
+    await vi.waitFor(() => expect(editor.resets).toHaveLength(1));
+    await settle();
+    expect(editor.resets).toHaveLength(1);
+    const kept = (await getDB().recoveries.toArray()).filter((item) => item.reason === "unmerged");
+    expect(kept.map((item) => item.text)).toEqual(["shared offline words"]);
+    closeTab(editor);
+    const reopened = await openEditor(server);
+    expect(reopened.view.state.doc.toString()).toBe("shared one two three");
+    type(reopened.view, " again");
+    await vi.waitFor(() => expect(server.text()).toBe("shared one two three again"));
   });
 
   it("flush settles typing with the server, so a restore preview can start from the confirmed version", async () => {
@@ -629,5 +667,87 @@ describe("collaboration session", () => {
       const kept = await getDB().recoveries.toArray();
       expect(kept.map((item) => [item.reason, item.text])).toContainEqual(["unsent", "kept text"]);
     });
+  });
+});
+
+describe("stopping live editing", () => {
+  const final = (content: string) => ({ content, updatedAt: 5, revision: 4 });
+
+  it("reports a stop made elsewhere once, however the session learns of it", async () => {
+    const server = new FakeServer("text");
+    const editor = await openEditor(server);
+    await settle();
+    server.end();
+    type(editor.view, " more");
+    await settle();
+    expect(editor.disconnects).toEqual([1]);
+  });
+
+  it("opens as disconnected when the note is no longer connected", async () => {
+    const server = new FakeServer("text");
+    server.ended = true;
+    const noop = () => {};
+    const opened = await CollabSession.open(NOTE, EPOCH, server, {
+      onStatus: noop,
+      onAgentEdit: noop,
+      onReset: noop,
+      onDisconnected: noop,
+    });
+    expect(opened.kind).toBe("disconnected");
+  });
+
+  it("keeps typing made on top of the final text in the editor and uploads it as an ordinary edit", async () => {
+    const server = new FakeServer("final");
+    const editor = await openEditor(server);
+    await settle();
+    server.setOnline(false);
+    type(editor.view, " unsent");
+    const visible = editor.session.currentText()!;
+    expect(
+      await endConnection(NOTE, EPOCH, final("final"), { visible, confirmed: editor.session.confirmedText() }),
+    ).toBe(true);
+    const row = await getDB().notes.get(NOTE);
+    expect(row).toMatchObject({ content: "final unsent", cloudStatus: "synced", cloudRevision: 4 });
+    expect(row?.collab).toBeUndefined();
+    expect(await getDB().pendingUploads.get(NOTE)).toBeDefined();
+    const keptNow = async () =>
+      (await getDB().recoveries.toArray()).filter((item) => item.reason === "after_disconnect").map((item) => item.text);
+    expect(await keptNow()).toEqual([]);
+    // Converting again (another tab, or the server's own report) changes nothing,
+    // except that a second tab's different text is kept.
+    expect(await endConnection(NOTE, EPOCH, final("final"))).toBe(false);
+    expect(await endConnection(NOTE, EPOCH, final("final"), { visible: "final unsent", confirmed: "final" })).toBe(false);
+    expect(await keptNow()).toEqual([]);
+    expect(await endConnection(NOTE, EPOCH, final("final"), { visible: "final other tab", confirmed: "final" })).toBe(false);
+    expect(await keptNow()).toEqual(["final other tab"]);
+    // A keystroke the closing editor still saves becomes Kept text, not an orphaned queue.
+    type(editor.view, " late");
+    await settle();
+    expect(await getDB().collabClients.count()).toBe(0);
+    expect(await keptNow()).toEqual(["final other tab", "final unsent late"]);
+  });
+
+  it("keeps typing as Kept text when the editor hadn't seen the final text", async () => {
+    await endConnection(NOTE, EPOCH, final("final with agent text"), { visible: "final mine", confirmed: "final" });
+    expect((await getDB().notes.get(NOTE))?.content).toBe("final with agent text");
+    expect(await getDB().pendingUploads.get(NOTE)).toBeUndefined();
+    expect((await getDB().recoveries.toArray()).map((item) => [item.reason, item.text])).toEqual([
+      ["after_disconnect", "final mine"],
+    ]);
+  });
+
+  it("keeps another tab's unsent queue as Kept text", async () => {
+    const server = new FakeServer("final");
+    const editor = await openEditor(server);
+    await settle();
+    server.setOnline(false);
+    type(editor.view, " from a closed tab");
+    await vi.waitFor(async () => expect((await getDB().collabClients.toArray())[0]?.unconfirmed.length).toBeGreaterThan(0));
+    closeTab(editor);
+    await endConnection(NOTE, EPOCH, final("final"));
+    expect((await getDB().notes.get(NOTE))?.content).toBe("final");
+    const kept = (await getDB().recoveries.toArray()).filter((item) => item.reason === "after_disconnect");
+    expect(kept.map((item) => item.text)).toEqual(["final from a closed tab"]);
+    expect(await getDB().collabClients.count()).toBe(0);
   });
 });

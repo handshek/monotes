@@ -116,6 +116,15 @@ if [[ -z "$(npx convex env get JWKS 2>/dev/null || true)" ]]; then
   unset KEYS
 fi
 set_env SITE_URL "http://localhost:$PORT"
+# The agent API answers only the app's proxy, which proves itself with this
+# secret. It is made once and kept in the copy's .env.local.
+PROXY_SECRET="$(sed -n 's/^MONOTES_AGENT_PROXY_SECRET=//p' .env.local)"
+if [[ -z "$PROXY_SECRET" ]]; then
+  PROXY_SECRET="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("base64url"))')"
+  printf 'MONOTES_AGENT_PROXY_SECRET=%s\n' "$PROXY_SECRET" >>.env.local
+fi
+set_env MONOTES_AGENT_PROXY_SECRET "$PROXY_SECRET"
+unset PROXY_SECRET
 wait_for "$SITE_URL/agent/v1/me"
 grep -q '^MONOTES_AGENT_API_ORIGIN=' .env.local || printf 'MONOTES_AGENT_API_ORIGIN=%s\n' "$SITE_URL" >>.env.local
 

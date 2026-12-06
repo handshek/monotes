@@ -28,6 +28,7 @@ const REASONS: Record<RecoveryRecord["reason"], string> = {
   unsent: "Changes Monotes couldn’t send",
   cloud_version: "Newer text from your cloud account",
   before_cloud_version: "This device’s copy before a newer cloud version",
+  after_disconnect: "Unsent when live editing stopped",
 };
 
 /* Text Monotes kept instead of merging or discarding it. */
