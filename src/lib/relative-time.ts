@@ -33,13 +33,15 @@ export function formatExactTime(timestamp: number): string {
   });
 }
 
-/** A relative time that stays current while it is on screen. */
+/**
+ * A relative time that stays current while it is on screen. The clock ticks every 30 seconds; a newer timestamp
+ * than the last tick reads as "just now", since elapsed time never goes below zero.
+ */
 export function useRelativeTime(timestamp: number | undefined): string | null {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
-  }, [timestamp]);
+  }, []);
   return timestamp ? formatRelativeTime(timestamp, now) : null;
 }

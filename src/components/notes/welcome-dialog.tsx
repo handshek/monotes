@@ -1,6 +1,5 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import {
   Dialog,
   DialogAction,
@@ -13,6 +12,7 @@ import {
 } from "@/components/sodium/ui/dialog";
 import { useEditorSettings } from "@/contexts/editor-settings-context";
 import { useIsTouchDevice } from "@/hooks/use-touch-device";
+import { useStoredString, writeStoredString } from "@/hooks/use-stored-string";
 import { editorFocusTarget } from "@/lib/editor-focus";
 
 const WELCOME_DISMISSED_KEY = "monotes-welcome-dismissed";
@@ -56,18 +56,14 @@ const POINTS: Point[] = [
 
 /** Shown the first time a note opens on this device. */
 export default function WelcomeDialog() {
-  const [open, setOpen] = useState(false);
+  // Open until it's dismissed on this device. While hydrating the key reads as undefined, so it stays closed.
+  const open = useStoredString(WELCOME_DISMISSED_KEY) === null;
   const { settings } = useEditorSettings();
   const isTouchDevice = useIsTouchDevice();
   const holds = { vim: settings.vimMode, touch: isTouchDevice, pointer: !isTouchDevice };
 
-  useEffect(() => {
-    if (!localStorage.getItem(WELCOME_DISMISSED_KEY)) setOpen(true);
-  }, []);
-
   const handleOpenChange = (next: boolean) => {
-    setOpen(next);
-    if (!next) localStorage.setItem(WELCOME_DISMISSED_KEY, "true");
+    if (!next) writeStoredString(WELCOME_DISMISSED_KEY, "true");
   };
 
   return (

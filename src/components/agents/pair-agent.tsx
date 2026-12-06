@@ -91,7 +91,7 @@ const START_ERRORS: Record<string, string> = {
   signed_out: "Sign in to connect an agent.",
   invalid_name: "Give the agent a name of 1–60 characters.",
   invalid_site: "Agent setup needs this page to be served over HTTPS.",
-  not_connected: "This note isn’t shared with agents.",
+  not_connected: "This note isn’t connected for agents.",
   invalid_replace: "That setup belongs to another note. Start again.",
   too_many_pending: "You have several setup messages waiting. Cancel one or wait 10 minutes.",
   rate_limited: "Too many setup messages this hour. Try again later.",
@@ -124,13 +124,15 @@ export default function PairAgent({
 }) {
   const start = useAction(api.pairing.start);
   const cancel = useMutation(api.pairing.cancel);
-  const [setup, setSetup] = useState<StoredSetup | null>(() => readSetup(noteId));
+  const [storedSetup, setSetup] = useState<StoredSetup | null>(() => readSetup(noteId));
   const known = AGENTS.find((item) => item.id !== "other" && item.id === initialName)?.id;
   const [agent, setAgent] = useState<AgentChoice>(known ?? (initialName ? "other" : "Codex"));
   const [otherName, setOtherName] = useState(initialName && !known ? initialName : "");
   const [access, setAccess] = useState<GrantedAccess>("edit");
   const [busy, setBusy] = useState(false);
-  const status = useQuery(api.pairing.status, setup ? { pairingId: setup.pairingId } : "skip");
+  const status = useQuery(api.pairing.status, storedSetup ? { pairingId: storedSetup.pairingId } : "skip");
+  // A setup that no longer exists for this account (for example after signing out) is gone.
+  const setup = status === null ? null : storedSetup;
   const waiting = status?.state === "waiting";
   const now = useNow(Boolean(setup) && (waiting || status === undefined));
   const replacing = setup && status ? { pairingId: setup.pairingId, name: status.name, access: status.access } : undefined;
@@ -207,12 +209,9 @@ export default function PairAgent({
   };
 
   useEffect(() => {
-    // The setup no longer exists for this account (for example after signing out).
-    if (setup && status === null) {
-      writeSetup(noteId, null);
-      setSetup(null);
-    }
-  }, [setup, status, noteId]);
+    // Forget a setup that no longer exists, so a reload doesn't bring it back.
+    if (storedSetup && status === null) writeSetup(noteId, null);
+  }, [storedSetup, status, noteId]);
 
   if (!setup || status === null) {
     return (

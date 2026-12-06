@@ -28,7 +28,6 @@ interface UseThemesResult {
   themes: Map<string, ThemeState>;
   customThemeNames: Set<string>;
   isInitialLoading: boolean;
-  prefetchAll: () => Promise<void>;
   getPreviewColors: (
     themeName: string,
     mode?: "light" | "dark",
@@ -84,6 +83,24 @@ function saveCustomThemes(cache: CustomThemesCache): void {
   }
 }
 
+/** Fetch every built-in theme missing from the cache and cache the ones that arrive. A failed fetch has no theme. */
+async function fetchMissingThemes(): Promise<{ name: string; theme: ThemePreset | null }[]> {
+  const cache = loadCache();
+  const themesToFetch = BUILT_IN_THEMES.filter((t) => !cache.themes[t.name]);
+  if (themesToFetch.length === 0) return [];
+
+  const results = await Promise.allSettled(themesToFetch.map((builtIn) => fetchThemeFromUrl(builtIn.url)));
+  const newCache = { themes: { ...cache.themes } };
+  const fetched = themesToFetch.map((builtIn, i) => {
+    const result = results[i];
+    const theme = result.status === "fulfilled" && result.value ? result.value : null;
+    if (theme) newCache.themes[builtIn.name] = theme;
+    return { name: builtIn.name, theme };
+  });
+  saveCache(newCache);
+  return fetched;
+}
+
 export function useThemes(): UseThemesResult {
   const [themes, setThemes] = useState<Map<string, ThemeState>>(() => {
     const cache = loadCache();
@@ -124,57 +141,23 @@ export function useThemes(): UseThemesResult {
 
   const hasFetchedRef = useRef(false);
 
-  const prefetchAll = useCallback(async () => {
+  // Fetch the built-in themes the cache lacks, once per mount.
+  useEffect(() => {
     if (hasFetchedRef.current) return;
     hasFetchedRef.current = true;
-
-    const cache = loadCache();
-    const themesToFetch = BUILT_IN_THEMES.filter((t) => !cache.themes[t.name]);
-
-    if (themesToFetch.length === 0) {
-      setIsInitialLoading(false);
-      return;
-    }
-
-    const results = await Promise.allSettled(
-      themesToFetch.map(async (builtIn) => {
-        const theme = await fetchThemeFromUrl(builtIn.url);
-        return { name: builtIn.name, theme };
-      }),
-    );
-
-    const newCache = { themes: { ...cache.themes } };
-
-    setThemes((prev) => {
-      const next = new Map(prev);
-
-      for (let i = 0; i < results.length; i++) {
-        const result = results[i];
-        const themeName = themesToFetch[i].name;
-
-        if (result.status === "fulfilled" && result.value.theme) {
-          const { theme } = result.value;
-          next.set(themeName, { theme, isLoading: false, error: false });
-          newCache.themes[themeName] = theme;
-        } else {
-          next.set(themeName, {
-            theme: null,
-            isLoading: false,
-            error: true,
-          });
+    void fetchMissingThemes().then((fetched) => {
+      // Nothing to fetch: the initial state, read from the same cache, already says loading is done.
+      if (fetched.length === 0) return;
+      setThemes((prev) => {
+        const next = new Map(prev);
+        for (const { name, theme } of fetched) {
+          next.set(name, theme ? { theme, isLoading: false, error: false } : { theme: null, isLoading: false, error: true });
         }
-      }
-
-      return next;
+        return next;
+      });
+      setIsInitialLoading(false);
     });
-
-    saveCache(newCache);
-    setIsInitialLoading(false);
   }, []);
-
-  useEffect(() => {
-    prefetchAll();
-  }, [prefetchAll]);
 
   const getPreviewColors = useCallback(
     (themeName: string, mode?: "light" | "dark"): PreviewColors | null => {
@@ -248,7 +231,6 @@ export function useThemes(): UseThemesResult {
       themes,
       customThemeNames,
       isInitialLoading,
-      prefetchAll,
       getPreviewColors,
       addCustomTheme,
       removeCustomTheme,
@@ -258,7 +240,6 @@ export function useThemes(): UseThemesResult {
       themes,
       customThemeNames,
       isInitialLoading,
-      prefetchAll,
       getPreviewColors,
       addCustomTheme,
       removeCustomTheme,

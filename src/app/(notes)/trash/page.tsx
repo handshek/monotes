@@ -196,7 +196,7 @@ export default function TrashPage() {
           <DialogBody>
             <DialogDescription>
               {erasing?.place === "device"
-                ? "Monotes erases it from this device now, with any text it kept for it. This can’t be undone."
+                ? "Monotes erases it from this device now, with any Kept text. This can’t be undone."
                 : "Monotes erases it and its history from your account now. A device that already has a copy keeps it, as Local only. This can’t be undone."}
             </DialogDescription>
           </DialogBody>

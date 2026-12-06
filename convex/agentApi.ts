@@ -177,7 +177,7 @@ export const readNote = internalMutation({
     const connection = await activeConnection(ctx, connectionId);
     if (!connection) return apiError(401, "unauthorized", "This agent key is not valid.");
     const granted = await grantedNote(ctx, connection, noteId);
-    if (!granted) return apiError(404, "not_found", "No note with this id is shared with this agent.");
+    if (!granted) return apiError(404, "not_found", "This agent has no access to a note with this id.");
     const now = Date.now();
     if (!granted.grant.firstReadAt) await ctx.db.patch(granted.grant._id, { firstReadAt: now });
     if (!connection.verifiedAt) await ctx.db.patch(connection._id, { verifiedAt: now });
@@ -213,7 +213,7 @@ export const applyEdits = internalMutation({
     // is only replayed while the connection still holds edit access, so a
     // removed grant or deleted note never discloses stored content.
     const granted = await grantedNote(ctx, connection, args.noteId);
-    if (!granted) return apiError(404, "not_found", "No note with this id is shared with this agent.");
+    if (!granted) return apiError(404, "not_found", "This agent has no access to a note with this id.");
     if (granted.grant.access !== "edit") {
       return apiError(403, "read_only", "This agent can read this note but not edit it.");
     }

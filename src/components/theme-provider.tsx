@@ -8,6 +8,7 @@ import {
   clearSodiumVars,
   sodiumVarsFromTheme,
 } from "@/lib/theme-bridge";
+import { useStoredString, writeStoredString } from "@/hooks/use-stored-string";
 
 interface ColorThemeContextType {
   activeTheme: ThemePreset | null;
@@ -26,38 +27,34 @@ export const useColorTheme = () => React.useContext(ColorThemeContext);
 const THEME_KEY = "monotes-color-theme-v2";
 const LEGACY_THEME_KEY = "monotes-color-theme";
 
+function parseTheme(saved: string | null | undefined): ThemePreset | null {
+  if (!saved) return null;
+  try {
+    return JSON.parse(saved);
+  } catch (e) {
+    console.error("Failed to parse saved theme", e);
+    return null;
+  }
+}
+
 export function ThemeProvider({
   children,
   ...props
 }: React.ComponentProps<typeof NextThemesProvider>) {
-  const [activeTheme, setActiveThemeState] = React.useState<ThemePreset | null>(
-    null
-  );
-  const [isLoading, setIsLoading] = React.useState(true);
+  // The chosen theme lives in localStorage; until hydration ends it reads as
+  // loading, so the first render matches the server's HTML.
+  const saved = useStoredString(THEME_KEY);
+  const activeTheme = React.useMemo(() => parseTheme(saved), [saved]);
+  const isLoading = saved === undefined;
 
-  // Load from local storage on mount
   React.useEffect(() => {
     // A theme chosen before the Sodium redesign no longer applies: Sodium is
     // the default, and a theme picked since is stored under the new key.
     localStorage.removeItem(LEGACY_THEME_KEY);
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved) {
-      try {
-        setActiveThemeState(JSON.parse(saved));
-      } catch (e) {
-        console.error("Failed to parse saved theme", e);
-      }
-    }
-    setIsLoading(false);
   }, []);
 
   const setActiveTheme = (theme: ThemePreset | null) => {
-    setActiveThemeState(theme);
-    if (theme) {
-      localStorage.setItem(THEME_KEY, JSON.stringify(theme));
-    } else {
-      localStorage.removeItem(THEME_KEY);
-    }
+    writeStoredString(THEME_KEY, theme ? JSON.stringify(theme) : null);
   };
 
   return (

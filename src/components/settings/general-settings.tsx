@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import { useQuery, useMutation } from "convex/react";
@@ -39,24 +39,13 @@ export default function GeneralSettings() {
   const currentUser = useQuery(api.user.currentUser);
   const updateUserName = useMutation(api.user.updateUserName);
   const goToSignIn = useGoToSignIn();
-  const [name, setName] = useState("");
+  // What the person has typed; until they type, the field shows the saved name.
+  const [draft, setDraft] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [hasChanges, setHasChanges] = useState(false);
-
-  // Initialize name from user data
-  useEffect(() => {
-    if (currentUser?.name) {
-      setName(currentUser.name);
-      setHasChanges(false);
-    }
-  }, [currentUser?.name]);
-
-  // Check if name has changed from original
-  useEffect(() => {
-    if (currentUser?.name !== undefined) {
-      setHasChanges(name.trim() !== (currentUser.name || "").trim());
-    }
-  }, [name, currentUser?.name]);
+  const name = draft ?? currentUser?.name ?? "";
+  const hasChanges =
+    currentUser?.name !== undefined &&
+    name.trim() !== (currentUser.name || "").trim();
 
   const handleSave = async () => {
     const trimmedName = name.trim();
@@ -75,7 +64,7 @@ export default function GeneralSettings() {
     try {
       await updateUserName({ name: trimmedName });
       toast.success("Name updated successfully");
-      setHasChanges(false);
+      setDraft(null);
     } catch (error) {
       console.error("Failed to update name:", error);
       toast.fail(
@@ -172,7 +161,7 @@ export default function GeneralSettings() {
             type="text"
             autoComplete="name"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => setDraft(e.target.value)}
             placeholder="Enter your name"
             maxLength={100}
             disabled={isSaving}

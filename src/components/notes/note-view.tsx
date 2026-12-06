@@ -41,8 +41,11 @@ export default function NoteView({ noteId }: { noteId: string }) {
   const cloudMoved = info?.status === "ok" && info.epoch === null ? info.revision : null;
   const synced = !!row && !row.collab && row.cloudStatus !== "local";
   const seenRevision = row?.cloudRevision;
-  const [copyFailed, setCopyFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Which copy attempt failed. A new attempt, or another note, starts without the failure.
+  const copyRun = needsCopy ? `${noteId}:${attempt}` : null;
+  const [failedRun, setFailedRun] = useState<string | null>(null);
+  const copyFailed = copyRun !== null && failedRun === copyRun;
   const tabTitle = row ? `${noteTitle(row.content)} · Monotes` : null;
 
   // The tab and browser history name the note; leaving it restores the app's name.
@@ -55,9 +58,8 @@ export default function NoteView({ noteId }: { noteId: string }) {
   }, []);
 
   useEffect(() => {
-    if (!needsCopy) return;
+    if (!copyRun) return;
     let cancelled = false;
-    setCopyFailed(false);
     void (async () => {
       const cloud = await convex.query(api.collab.openContent, { noteId });
       if (!cloud) throw new Error("The cloud copy isn't available");
@@ -66,12 +68,12 @@ export default function NoteView({ noteId }: { noteId: string }) {
     })().catch(() => {
       // Nothing was written. Show the failure rather than an empty note;
       // an existing local copy stays open in the meantime.
-      if (!cancelled) setCopyFailed(true);
+      if (!cancelled) setFailedRun(copyRun);
     });
     return () => {
       cancelled = true;
     };
-  }, [needsCopy, convex, noteId, attempt]);
+  }, [copyRun, convex, noteId]);
 
   // Text comes only when the metadata says this device is behind.
   useEffect(() => {

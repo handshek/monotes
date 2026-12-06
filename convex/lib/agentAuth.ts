@@ -102,7 +102,7 @@ export function credentialFileContents(options: {
   return [
     "# Monotes agent access. Private: keep this file to yourself and never print it.",
     "# Send the key only to MONOTES_URL. MONOTES_FIRST_NOTE_URL is the note this",
-    "# connection was set up with, to check access; the person can share more notes later.",
+    "# connection was set up with, to check access; the person can connect more notes later.",
     `MONOTES_URL=${options.siteOrigin}`,
     `MONOTES_AGENT_KEY=${options.token}`,
     `MONOTES_CREDENTIAL_FILE=${options.fileName}`,

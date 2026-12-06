@@ -84,16 +84,16 @@ function ConnectNote({ noteId, prepareConnect }: { noteId: string; prepareConnec
         toast.fail("This note was deleted from your cloud account.");
         return;
       case "too_large":
-        toast.fail("This note is too large to share with agents.");
+        toast.fail("This note is too large to connect for agents.");
         return;
       case "busy":
         toast.fail("Monotes is still clearing this note’s earlier history. Try again in a minute.");
         return;
       case "storage_full":
-        toast.fail("Your cloud storage is full, so this note can’t be shared with agents.");
+        toast.fail("Your cloud storage is full, so this note can’t be connected for agents.");
         return;
       default:
-        toast.fail("Sign in to share this note with agents.");
+        toast.fail("Sign in to connect this note for agents.");
     }
   };
 

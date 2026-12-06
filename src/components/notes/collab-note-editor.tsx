@@ -57,6 +57,8 @@ interface CollabNoteEditorProps {
   fallbackText: string;
 }
 
+const LOADING = { kind: "loading" } as const;
+
 type Phase =
   | { kind: "loading" }
   | { kind: "ready" }
@@ -86,9 +88,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
   const viewRef = useRef<EditorView | null>(null);
   const sessionRef = useRef<CollabSession | null>(null);
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
   const distractionRef = useRef(triggerDistraction);
-  distractionRef.current = triggerDistraction;
   const compartments = useRef({
     vim: new Compartment(),
     setup: new Compartment(),
@@ -97,7 +97,10 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
     placeholder: new Compartment(),
   });
   const [generation, setGeneration] = useState(0);
-  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  // The phase belongs to one run of the editor session; a new run starts out loading.
+  const run = `${noteId}:${epoch}:${generation}`;
+  const [phaseState, setPhaseState] = useState<{ run: string; phase: Phase }>({ run, phase: LOADING });
+  const phase = phaseState.run === run ? phaseState.phase : LOADING;
   const [status, setStatus] = useState<SessionStatus | null>(null);
   // Set while this tab stops live editing, so the server's answer isn't
   // reported as a stop made on another device.
@@ -127,7 +130,13 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
     return true;
   }, []);
   const saveRef = useRef(handleSave);
-  saveRef.current = handleSave;
+
+  // CodeMirror's handlers, made once per editor, read the latest settings and callbacks through these refs.
+  useLayoutEffect(() => {
+    settingsRef.current = settings;
+    distractionRef.current = triggerDistraction;
+    saveRef.current = handleSave;
+  });
 
   useVimCommands(settings.vimMode, settings.vimCommands, handleSave);
 
@@ -153,7 +162,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
     let cancelled = false;
     let session: CollabSession | null = null;
     let view: EditorView | null = null;
-    setPhase({ kind: "loading" });
+    const setPhase = (next: Phase) => setPhaseState({ run, phase: next });
     const start = async () => {
       const opened = await CollabSession.open(noteId, epoch, transport, {
         onStatus: (next) => {
@@ -162,7 +171,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
         },
         onAgentEdit: (name) => toast(`${name} edited this note`, { id: `agent-edit-${noteId}` }),
         onReset: () => {
-          toast.warn("Some changes couldn’t be merged. Monotes kept them for you to review.");
+          toast.warn("Some changes couldn’t be merged. Monotes put them under Kept text for you to review.");
           if (!cancelled) setGeneration((value) => value + 1);
         },
         onDisconnected: () => {
@@ -251,7 +260,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
       if (sessionRef.current === session) sessionRef.current = null;
       if (viewRef.current === view) viewRef.current = null;
     };
-  }, [noteId, epoch, transport, generation, adoptOrdinary]);
+  }, [noteId, epoch, transport, generation, adoptOrdinary, run]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -353,7 +362,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
             </AlertDescription>
             <AlertAction>
               <Button size="sm" onClick={() => sessionRef.current?.keepTextAndRestart()}>
-                Start again from the shared note
+                Start again from the cloud copy
               </Button>
             </AlertAction>
           </Alert>
@@ -416,7 +425,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
               <AlertTitle>Live editing unavailable</AlertTitle>
               <AlertDescription>
                 {phase.reason === "signed_out"
-                  ? "Sign in to keep editing this note. It’s shared with agents, so changes go through your Monotes account."
+                  ? "Sign in to keep editing this note. It’s connected for agents, so changes go through your Monotes account."
                   : phase.reason === "offline"
                     ? "Connect to the internet to open this note in this tab for the first time."
                     : "This note isn’t available in the account you’re signed in to."}

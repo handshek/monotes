@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Tabs,
   TabsContent,
@@ -18,13 +18,23 @@ const SETTINGS_TAB_STORAGE_KEY = "monotes-settings-tab";
 
 const SETTINGS_TABS = [
   { value: "general", label: "General" },
-  { value: "appearance", label: "Appearance" },
+  { value: "appearance", label: "Theme" },
   { value: "editor", label: "Editor" },
   { value: "backup", label: "Backup" },
   { value: "account", label: "Account" },
 ] as const;
 
 type TabType = (typeof SETTINGS_TABS)[number]["value"];
+
+/* The tab last opened in this browser tab. Settings only render in the browser, once opened. */
+function lastOpenedTab(): TabType {
+  try {
+    const stored = sessionStorage.getItem(SETTINGS_TAB_STORAGE_KEY);
+    return SETTINGS_TABS.find((tab) => tab.value === stored)?.value ?? "general";
+  } catch {
+    return "general";
+  }
+}
 
 interface SettingsContentProps {
   /** The overlay's scrolling body: DialogBody on desktop, SheetBody on a phone. */
@@ -34,16 +44,7 @@ interface SettingsContentProps {
 }
 
 export function SettingsContent({ Body, description }: SettingsContentProps) {
-  const [activeTab, setActiveTab] = useState<TabType>("general");
-
-  useEffect(() => {
-    const lastOpenedTab = sessionStorage.getItem(
-      SETTINGS_TAB_STORAGE_KEY,
-    ) as TabType;
-    if (lastOpenedTab) {
-      setActiveTab(lastOpenedTab);
-    }
-  }, []);
+  const [activeTab, setActiveTab] = useState<TabType>(lastOpenedTab);
 
   const handleTabChange = (value: string) => {
     setActiveTab(value as TabType);

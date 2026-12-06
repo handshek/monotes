@@ -141,7 +141,7 @@ export default function PrivacyPage() {
         <LegalList>
           <li>Google handles sign-in. Your profile picture comes from Google through our website.</li>
           <li>
-            When you open Appearance settings, your browser downloads theme colours from tweakcn.com, and
+            When you open Theme in Settings, your browser downloads theme colours from tweakcn.com, and
             from any theme address you enter. Those sites see your IP address.
           </li>
           <li>
