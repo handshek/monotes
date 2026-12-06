@@ -21,6 +21,7 @@ import type * as auth from "../auth.js";
 import type * as collab from "../collab.js";
 import type * as crons from "../crons.js";
 import type * as deletion from "../deletion.js";
+import type * as funnel from "../funnel.js";
 import type * as http from "../http.js";
 import type * as lib_agentAuth from "../lib/agentAuth.js";
 import type * as lib_agentProxySecret from "../lib/agentProxySecret.js";
@@ -53,6 +54,7 @@ declare const fullApi: ApiFromModules<{
   collab: typeof collab;
   crons: typeof crons;
   deletion: typeof deletion;
+  funnel: typeof funnel;
   http: typeof http;
   "lib/agentAuth": typeof lib_agentAuth;
   "lib/agentProxySecret": typeof lib_agentProxySecret;
