@@ -7,6 +7,7 @@ import { toast } from "@/components/sodium/ui/toast";
 import { useCurrentOwner } from "@/lib/current-owner";
 import { confirmSignIn } from "@/lib/local-notes";
 import { convexNoteCloud } from "@/lib/note-cloud";
+import { noteTitle } from "@/lib/note-summary";
 import { UploadQueue, type UploadStatus } from "@/lib/upload-queue";
 
 interface UploadQueueValue {
@@ -22,7 +23,10 @@ export function UploadQueueProvider({ children }: { children: ReactNode }) {
   const cloud = useMemo(() => convexNoteCloud(convex), [convex]);
   const queue = useMemo(
     () => new UploadQueue(cloud, {
-      onDeletedElsewhere: (noteId) => toast("This note was deleted from your cloud account. It’s Local only here.", { id: `note-deleted-${noteId}` }),
+      onDeletedElsewhere: (note) =>
+        toast(`“${noteTitle(note.content)}” was deleted from your account. This device keeps its copy as Local only.`, {
+          id: `note-deleted-${note.id}`,
+        }),
     }),
     [cloud],
   );

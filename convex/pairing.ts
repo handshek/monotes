@@ -8,6 +8,7 @@
  * A pairing counts as connected only after the agent actually reads the note.
  */
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { getSignedInUserId } from "./lib/auth";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -59,6 +60,7 @@ export const start = action({
     replaces: v.optional(v.id("agentPairings")),
   },
   handler: async (ctx, args): Promise<StartResult> => {
+    // An action can't read the database; insert refuses an account being deleted.
     const userId = await getAuthUserId(ctx);
     if (userId === null) return { status: "signed_out" };
     const name = cleanConnectionName(args.name);
@@ -139,6 +141,8 @@ export const insert = internalMutation({
   },
   handler: async (ctx, args) => {
     const now = Date.now();
+    const owner = await ctx.db.get(args.userId);
+    if (!owner || owner.deletingAt !== undefined) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, args.userId, args.noteId);
     if (!isCollabNote(note) || note.deletedAt) return { status: "not_connected" as const };
     let { name, access } = args;
@@ -204,7 +208,7 @@ export const insert = internalMutation({
 export const cancel = mutation({
   args: { pairingId: v.id("agentPairings") },
   handler: async (ctx, { pairingId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const pairing = await ctx.db.get(pairingId);
     if (!pairing || pairing.userId !== userId) return { status: "missing" as const };
@@ -224,7 +228,7 @@ export type PairingState = "waiting" | "expired" | "cancelled" | "accepted" | "c
 export const status = query({
   args: { pairingId: v.id("agentPairings") },
   handler: async (ctx, { pairingId }) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) return null;
     const pairing = await ctx.db.get(pairingId);
     if (!pairing || pairing.userId !== userId) return null;
@@ -280,7 +284,7 @@ export const redeem = internalMutation({
     const owner = await ctx.db.get(pairing.userId);
     const note = await ctx.db.get(pairing.note);
     if (
-      !owner || !note || note.userId !== pairing.userId || note.deletedAt ||
+      !owner || owner.deletingAt !== undefined || !note || note.userId !== pairing.userId || note.deletedAt ||
       !note.collab || note.collab.epoch !== pairing.epoch
     ) {
       await ctx.db.patch(pairing._id, { status: "cancelled", cancelledAt: now });

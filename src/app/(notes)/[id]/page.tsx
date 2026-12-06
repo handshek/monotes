@@ -2,7 +2,7 @@
 
 import Navbar from "@/app/(notes)/navbar";
 import NoteView from "@/components/notes/note-view";
-import { usePathname } from "next/navigation";
+import { notFound, usePathname } from "next/navigation";
 import { isValidSlug } from "@/lib/ids";
 import { useEditorSettings } from "@/contexts/editor-settings-context";
 import { noteColumnStyle } from "@/lib/note-measure";
@@ -13,21 +13,7 @@ export default function Note() {
   const id = usePathname()?.slice(1);
   const { settings } = useEditorSettings();
 
-  // invalid slug format
-  if (id && !isValidSlug(id)) {
-    return (
-      <div className="min-h-dvh bg-page p-2 text-text-1">
-        <Navbar />
-        <main className="flex">
-          <section className="mx-auto flex-1 md:max-w-224">
-            <p className="py-12 text-center type-body text-text-2">
-              Invalid note ID. Create a new note from the + button.
-            </p>
-          </section>
-        </main>
-      </div>
-    );
-  }
+  if (id && !isValidSlug(id)) notFound();
 
   return (
     <div className="min-h-dvh bg-page p-2 text-text-1">
