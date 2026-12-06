@@ -1,5 +1,5 @@
 import { MAX_NOTE_CHARS, isNoteId } from "../../convex/lib/collabCore";
-import type { CloudVersion, NoteCloud, NoteListing, UploadOptions, UploadResult } from "../../src/lib/note-cloud";
+import type { CloudVersion, NoteCloud, NoteListing, RemoveResult, UploadOptions, UploadResult } from "../../src/lib/note-cloud";
 import { listingOf } from "../../convex/lib/noteListing";
 
 interface CloudRow {
@@ -59,6 +59,19 @@ export class MemoryCloud implements NoteCloud {
       .filter(([, row]) => !row.deleted)
       .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
       .map(([noteId, row]) => ({ noteId, ...listingOf(row.content), updatedAt: row.updatedAt }));
+  }
+
+  async remove(noteId: string): Promise<RemoveResult> {
+    await this.gate;
+    if (this.failNext > 0) {
+      this.failNext--;
+      throw new Error("network");
+    }
+    if (this.signedOut) return "signed_out";
+    const row = this.rows.get(noteId);
+    if (row?.connected && !row.deleted) return "connected";
+    if (row) row.deleted = true;
+    return "removed";
   }
 
   private write(note: { id: string; content: string; updatedAt: number }, revision: number): UploadResult {

@@ -1,6 +1,6 @@
 import { liveQuery } from "dexie";
 import { getDB, type NoteContent, type PendingUpload } from "@/lib/local-db";
-import { becomeLocalOnly, pullCloudText, recordUpload, resolveConflict } from "@/lib/local-notes";
+import { becomeLocalOnly, becomeSyncedAgain, pullCloudText, recordUpload, resolveConflict } from "@/lib/local-notes";
 import type { NoteCloud, UploadResult } from "@/lib/note-cloud";
 
 export interface UploadTiming {
@@ -29,15 +29,18 @@ class UploadRefused extends Error {
 /* Where a Synced note's text stands. Synced only when the cloud holds this text. */
 export type UploadStatus = "synced" | "syncing" | "waiting" | "sign_in" | UploadRefusal;
 
-/* Runs a task while holding a note's lock. Resolves false if another tab holds it. */
-export type NoteLock = (noteId: string, task: () => Promise<void>) => Promise<boolean>;
+/*
+ * Runs a task while holding a note's lock. Resolves false if another tab
+ * holds it, or with `wait`, waits for that tab to finish.
+ */
+export type NoteLock = (noteId: string, task: () => Promise<void>, options?: { wait?: boolean }) => Promise<boolean>;
 
-const browserLock: NoteLock = async (noteId, task) => {
+const browserLock: NoteLock = async (noteId, task, options) => {
   if (!navigator.locks) {
     await task();
     return true;
   }
-  return navigator.locks.request(`monotes-upload:${noteId}`, { ifAvailable: true }, async (lock) => {
+  return navigator.locks.request(`monotes-upload:${noteId}`, { ifAvailable: !options?.wait }, async (lock) => {
     if (!lock) return false;
     await task();
     return true;
@@ -155,6 +158,46 @@ export class UploadQueue {
     if (!note) throw new Error("This note isn’t on this device");
     if (note.owner !== this.account) throw new Error(NOT_THEIRS);
     await this.apply(note, await this.cloud.upload(note, { baseRevision: note.cloudRevision ?? null, explicit: true }));
+  }
+
+  /*
+   * Stop syncing: the note stays on this device as Local only and its cloud
+   * copy is deleted. Any upload waiting for it is dropped, and one already in
+   * flight finishes first. If the cloud copy can't be deleted, the note is
+   * Synced again and nothing typed meanwhile is lost.
+   */
+  async stopSyncing(noteId: string) {
+    const db = getDB();
+    const note = await db.notes.get(noteId);
+    if (!isSyncedRow(note)) return;
+    if (!this.account) throw new Error("Sign in to stop syncing this note");
+    if (note.owner !== this.account) throw new Error(NOT_THEIRS);
+    if (!this.isOnline()) throw new Error("Connect to the internet to remove the cloud copy");
+    let problem: string | undefined;
+    await this.lock(noteId, async () => {
+      clearTimeout(this.timers.get(noteId));
+      this.timers.delete(noteId);
+      const before = await db.notes.get(noteId);
+      const hadPendingUpload = !!(await db.pendingUploads.get(noteId));
+      // Local only first, so the deletion reaching this device's open note
+      // doesn't read as one made on another device.
+      if (!before || !(await becomeLocalOnly(noteId))) return;
+      try {
+        const result = await this.cloud.remove(noteId);
+        if (result === "removed") return;
+        problem = result === "connected"
+          ? "This note was connected for agents on another device, so its cloud copy stays. Open it again to see the connected note."
+          : "Sign in to stop syncing this note";
+      } catch {
+        problem = "Couldn’t remove the cloud copy. The note is still Synced; try again.";
+      }
+      await becomeSyncedAgain(before, hadPendingUpload);
+    }, { wait: true });
+    if (problem === undefined) return;
+    // Its timer was cleared above, and the marker may come back unchanged.
+    // Scheduled once the lock is free, or the upload would find it held and back off.
+    this.uploadNow(noteId);
+    throw new Error(problem);
   }
 
   /* The open note's cloud copy moved on. Bring it here, or let an upload settle it. */

@@ -106,4 +106,17 @@ describe("the account's Trash", () => {
     expect((await noteRow(t, alice.userId, OTHER))!.content).toBe("live");
     expect((await alice.as.query(api.deletion.listDeletedNotes, {}))?.notes).toEqual([]);
   });
+
+  it("erases a note whose syncing stopped at once, without listing it in Trash", async () => {
+    const t = setup();
+    const { userId, as: owner } = await signIn(t);
+    await owner.mutation(api.notes.uploadNote, { noteId: NOTE, content: "kept on the device", updatedAt: 1, baseRevision: null });
+    expect(await owner.mutation(api.collab.deleteCloudNote, { noteId: NOTE, onlyOrdinary: true })).toEqual({ status: "deleted" });
+    await t.mutation(internal.deletion.purgeDueNotes, {});
+    const row = (await noteRow(t, userId))!;
+    expect(row.content).toBe("");
+    expect(row.purgedAt).toBeDefined();
+    expect((await owner.query(api.deletion.listDeletedNotes, {}))?.notes).toEqual([]);
+    expect(await owner.mutation(api.deletion.restoreNote, { noteId: NOTE })).toEqual({ status: "erased" });
+  });
 });

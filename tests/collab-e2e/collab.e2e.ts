@@ -727,6 +727,58 @@ test("the agent setup fits a phone screen", async ({ page }, testInfo) => {
   await capture(page, testInfo, "pairing-phone-waiting");
 });
 
+
+test("stop syncing keeps the note here as Local only, and another device keeps its copy as Local only", async ({ page, browser }, testInfo) => {
+  const email = await signIn(page, "stop");
+  const id = await createNote(page);
+  await editor(page).fill("# Stop syncing\n\nkept on both devices");
+  await waitForStoredContent(page, id, "# Stop syncing\n\nkept on both devices");
+  await page.getByRole("button", { name: "Local only" }).click();
+  await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
+  await expect(syncStatus(page)).toHaveText("Synced");
+
+  const otherContext = await browser.newContext();
+  try {
+    await otherContext.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
+    const other = await otherContext.newPage();
+    await signIn(other, "stop", email);
+    await other.goto(`/${id}`);
+    await expect(editor(other)).toContainText("kept on both devices");
+    await expect(syncStatus(other)).toHaveText("Synced");
+
+    await syncStatus(page).getByRole("button", { name: "Synced" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Stop syncing this note?" });
+    await expect(dialog).toContainText("stays on this device as Local only");
+    await capture(page, testInfo, "stop-syncing-dialog-1280");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await capture(page, testInfo, "stop-syncing-dialog-390");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await dialog.getByRole("button", { name: "Stop syncing" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: "Local only" })).toBeVisible();
+    await expect(syncStatus(page)).toHaveCount(0);
+    await expect(editor(page)).toContainText("kept on both devices");
+    await capture(page, testInfo, "stop-syncing-done-1280");
+
+    // The other device sees the cloud copy go and keeps its own, with a notice.
+    await expect(other.getByText("This device keeps its copy as Local only.", { exact: false })).toBeVisible({ timeout: 15_000 });
+    await expect(other.getByRole("button", { name: "Local only" })).toBeVisible();
+    await expect(editor(other)).toContainText("kept on both devices");
+    await capture(other, testInfo, "stop-syncing-other-device-1280");
+
+    // Typing on either device stays there; nothing brings the cloud copy back.
+    await appendInVim(page, " and more here");
+    await expect.poll(async () => (await readStoredNote(page, id))?.content).toContain("and more here");
+    expect((await readStoredNote(page, id))?.cloudStatus).toBe("local");
+    await page.reload();
+    await expect(editor(page)).toContainText("and more here");
+    await expect(page.getByRole("button", { name: "Local only" })).toBeVisible();
+    await expect(syncStatus(page)).toHaveCount(0);
+  } finally {
+    await otherContext.close();
+  }
+});
+
 test("signing in from a note's Agent access returns to that note", async ({ page }) => {
   const id = await createNote(page);
   // An empty note is discarded on leaving it, so give it text first.

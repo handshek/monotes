@@ -38,7 +38,7 @@ import {
 } from "./lib/history";
 import { insertNote, patchNote } from "./lib/noteListing";
 import { reserveStorage, storageChange } from "./lib/usage";
-import { markDeleted, UNDELETED } from "./deletion";
+import { markDeleted, purgeSoon, UNDELETED } from "./deletion";
 
 const isAgentClient = (clientId: string) => clientId.startsWith("agent:");
 
@@ -518,13 +518,26 @@ export const restoreCheckpoint = mutation({
  * so late or legacy writes cannot bring it back.
  */
 export const deleteCloudNote = mutation({
-  args: { noteId: v.string() },
-  handler: async (ctx, { noteId }) => {
+  args: {
+    noteId: v.string(),
+    // Stop syncing removes an ordinary note's cloud copy. If another device
+    // connected the note meanwhile, its history and grants must stay.
+    onlyOrdinary: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { noteId, onlyOrdinary }) => {
     const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
     if (!note) return { status: "missing" as const };
-    await markDeleted(ctx, note);
+    if (onlyOrdinary && note.collab && !note.deletedAt) return { status: "connected" as const };
+    if (onlyOrdinary) {
+      // Stopping sync keeps the note on the device, so its cloud copy skips
+      // Trash, where restoring it would make a second copy, and is erased now.
+      await markDeleted(ctx, note, Date.now(), 0);
+      await purgeSoon(ctx);
+    } else {
+      await markDeleted(ctx, note);
+    }
     return { status: "deleted" as const };
   },
 });

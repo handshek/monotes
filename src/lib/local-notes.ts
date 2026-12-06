@@ -209,6 +209,23 @@ export async function becomeLocalOnly(noteId: string): Promise<boolean> {
 }
 
 /*
+ * Undo becomeLocalOnly after the cloud copy couldn't be removed, so the note
+ * is Synced again. Text typed meanwhile, and any upload that was waiting,
+ * still needs sending.
+ */
+export async function becomeSyncedAgain(before: NoteContent, hadPendingUpload: boolean): Promise<void> {
+  const db = getDB();
+  await db.transaction("rw", db.notes, db.pendingUploads, async () => {
+    const note = await db.notes.get(before.id);
+    if (!note || note.collab || note.cloudStatus !== "local") return;
+    await db.notes.put({ ...note, cloudStatus: before.cloudStatus, cloudRevision: before.cloudRevision });
+    if (hadPendingUpload || note.content !== before.content) {
+      await db.pendingUploads.put({ noteId: note.id, clock: clockOf(note) });
+    }
+  });
+}
+
+/*
  * An account claims the notes from before owners existed that it holds a
  * cloud copy of. The rest stay the Local user's, still claimable by whichever
  * account really wrote them.

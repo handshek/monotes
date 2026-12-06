@@ -1,10 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import { convexNoteCloud, type NoteCloud } from "../../src/lib/note-cloud";
 import { enableNote, setup, signIn, TestClient, type Owner } from "./backend-helpers";
 import { MemoryCloud } from "./memory-cloud";
 import { MAX_NOTE_CHARS } from "../../convex/lib/collabCore";
 import { MAX_ACCOUNT_CHARS } from "../../convex/lib/usage";
+
+// Stop syncing schedules the cloud copy's erasure; keep it queued so it can't
+// run after a test's backend is gone.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const NOTE = "Note000001";
 const note = (content: string, updatedAt = 1) => ({ id: NOTE, content, updatedAt });
@@ -178,6 +187,43 @@ describe.each([
     expect(await cloud.fetch(NOTE)).toBeNull();
     await connect("Note000002", "shared");
     expect(await cloud.fetch("Note000002")).toBeNull();
+  });
+
+  describe("remove, for Stop syncing", () => {
+    it("deletes the cloud copy, and a later background upload is refused as deleted", async () => {
+      const { cloud, read } = await harness();
+      await cloud.upload(note("first"), background);
+      expect(await cloud.remove(NOTE)).toBe("removed");
+      expect(await read(NOTE)).toBeNull();
+      expect(await cloud.listNotes()).toEqual([]);
+      expect(await cloud.upload(note("from another device"), { baseRevision: 1 })).toEqual({ status: "deleted" });
+    });
+
+    it("lets an explicit sync bring the note back afterwards", async () => {
+      const { cloud, read } = await harness();
+      await cloud.upload(note("first"), background);
+      await cloud.remove(NOTE);
+      expect((await cloud.upload(note("again"), { baseRevision: null, explicit: true })).status).toBe("ok");
+      expect(await read(NOTE)).toBe("again");
+    });
+
+    it("treats a missing note as removed", async () => {
+      const { cloud } = await harness();
+      expect(await cloud.remove(NOTE)).toBe("removed");
+    });
+
+    it("leaves a note connected for agents alone", async () => {
+      const { cloud, connect } = await harness();
+      await connect(NOTE, "shared");
+      expect(await cloud.remove(NOTE)).toBe("connected");
+      expect(await cloud.upload(note("whole note"), background)).toEqual({ status: "connected" });
+    });
+
+    it("reports a signed-out session", async () => {
+      const { cloud, signedOutCloud } = await harness();
+      await cloud.upload(note("first"), background);
+      expect(await signedOutCloud().remove(NOTE)).toBe("signed_out");
+    });
   });
 
   it("lists the notes it holds, newest first, each with only the start of its text", async () => {

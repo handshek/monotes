@@ -20,8 +20,8 @@ export const UNDELETED = { deletedAt: undefined, purgeAt: undefined, purgedAt: u
  * content and history are erased once the grace window passes. Deleting a
  * deleted note changes nothing, so its erasure date never moves.
  */
-export async function markDeleted(ctx: MutationCtx, note: Doc<"notes">, now = Date.now()) {
-  if (!note.deletedAt) await patchNote(ctx, note, { deletedAt: now, purgeAt: now + DELETED_NOTE_GRACE_MS });
+export async function markDeleted(ctx: MutationCtx, note: Doc<"notes">, now = Date.now(), graceMs = DELETED_NOTE_GRACE_MS) {
+  if (!note.deletedAt) await patchNote(ctx, note, { deletedAt: now, purgeAt: now + graceMs });
   await removeGrantsForNote(ctx, note._id);
 }
 

@@ -25,7 +25,14 @@ export interface NoteCloud {
    * its text. Deleted notes are left out; connected notes are listed.
    */
   listNotes(): Promise<NoteListing[]>;
+  /*
+   * Delete an ordinary note's cloud copy, through the same path as deleting
+   * the note. A note connected for agents is left alone.
+   */
+  remove(noteId: string): Promise<RemoveResult>;
 }
+
+export type RemoveResult = "removed" | "connected" | "signed_out";
 
 export function convexNoteCloud(client: Pick<ConvexReactClient, "mutation" | "query">): NoteCloud {
   return {
@@ -43,5 +50,9 @@ export function convexNoteCloud(client: Pick<ConvexReactClient, "mutation" | "qu
       return { content: cloud.content, updatedAt: cloud.updatedAt, revision: cloud.revision };
     },
     listNotes: async () => (await client.query(api.notes.listUserNotes, {}))?.notes ?? [],
+    async remove(noteId) {
+      const { status } = await client.mutation(api.collab.deleteCloudNote, { noteId, onlyOrdinary: true });
+      return status === "connected" || status === "signed_out" ? status : "removed";
+    },
   };
 }
