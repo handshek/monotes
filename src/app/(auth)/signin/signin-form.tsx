@@ -2,6 +2,7 @@
 
 import type React from "react";
 import { useState } from "react";
+import Link from "next/link";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { cn } from "@/lib/sodium/utils";
 import { Button } from "@/components/sodium/ui/button";
@@ -66,13 +67,13 @@ export function SigninForm({
           </Button>
           <p className="type-caption text-text-2 text-balance">
             By clicking continue, you agree to our{" "}
-            <a href="#" className="text-text-1 underline underline-offset-2">
-              Terms of Service
-            </a>{" "}
+            <Link href="/terms" className="text-text-1 underline underline-offset-2">
+              Terms of service
+            </Link>{" "}
             and{" "}
-            <a href="#" className="text-text-1 underline underline-offset-2">
-              Privacy Policy
-            </a>
+            <Link href="/privacy" className="text-text-1 underline underline-offset-2">
+              Privacy policy
+            </Link>
             .
           </p>
         </FrameBody>

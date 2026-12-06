@@ -2,6 +2,10 @@ import { expect, type BrowserContext, type Page, type TestInfo } from "@playwrig
 
 export const editor = (page: Page) => page.locator('.cm-content[contenteditable="true"]');
 
+// The editor's Mod-s is Cmd+S on the emulated iPhone, while Playwright's
+// ControlOrMeta follows the host and means Ctrl on Linux.
+export const saveShortcut = (isMobile: boolean) => (isMobile ? "Meta+s" : "ControlOrMeta+s");
+
 // A toast's visible title. Failure toasts are also announced through a separate role="alert" element, so the
 // lookup stays inside the visible stack.
 export const toastTitle = (page: Page, title: string) =>
@@ -24,8 +28,7 @@ export async function createNote(page: Page) {
   const welcome = page.getByRole("dialog", { name: "Welcome to Monotes" });
   if (!(await page.evaluate(() => localStorage.getItem("monotes-welcome-dismissed")))) {
     await expect(welcome).toBeVisible();
-    await welcome.getByRole("checkbox", { name: "Do not show again" }).check();
-    await welcome.getByRole("button", { name: "Okay", exact: true }).click();
+    await welcome.getByRole("button", { name: "Start writing", exact: true }).click();
   }
   await expect(editor(page)).toBeVisible();
   return new URL(page.url()).pathname.slice(1);

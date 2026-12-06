@@ -1,9 +1,9 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { devices, expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { capture, createNote, editor, waitForStoredContent } from "../notes-helpers";
+import { capture, createNote, editor, readStoredNote, waitForStoredContent } from "../notes-helpers";
 
 /*
  * Real-browser collaboration: the production app, editor and session code
@@ -361,7 +361,17 @@ test("a Synced note follows its owner to another device and neither copy loses t
     await otherContext.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
     const other = await otherContext.newPage();
     await signIn(other, "sync", email);
-    await other.goto(`/${id}`);
+
+    // A device that has never held the note lists it, with no search and no link.
+    const homeList = other.getByRole("region", { name: "Your Notes", exact: true });
+    await expect(homeList.getByRole("link", { name: "from the first device" })).toBeVisible();
+    await other.getByRole("button", { name: "Search", exact: true }).click();
+    const search = other.getByRole("dialog", { name: "Search notes", exact: true });
+    await expect(search.getByRole("option", { name: "from the first device" })).toBeVisible();
+    await other.keyboard.press("Escape");
+    await expect(search).toBeHidden();
+    await other.getByRole("list", { name: "Notes", exact: true }).getByRole("link", { name: "from the first device" }).click();
+    await expect(other).toHaveURL(new RegExp(`/${id}$`));
     await expect(editor(other)).toContainText("from the first device");
 
     // An edit reaches the first device while its note is open, with its cursor left alone.
@@ -388,6 +398,120 @@ test("a Synced note follows its owner to another device and neither copy loses t
   }
 });
 
+test("on a phone, the offer to bring in notes written before signing in opens right after it", async ({ browser }, testInfo) => {
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices["iPhone 13"];
+  const phone = await browser.newContext({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+  const page = await phone.newPage();
+  try {
+    const id = await createNote(page);
+    await editor(page).fill("written before signing in");
+    await waitForStoredContent(page, id, "written before signing in");
+
+    await page.goto("/signin");
+    await page.getByLabel("Test email").fill(`phone-${Date.now()}@example.test`);
+    await page.getByRole("button", { name: "Test sign in" }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    const offer = page.getByRole("dialog", { name: "Bring in notes from this device?" });
+    await expect(offer).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Sidebar" })).toHaveCount(0);
+    await capture(page, testInfo, "phone-offer-after-sign-in");
+    await offer.getByRole("button", { name: "Bring in" }).click();
+    await expect(offer).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Your Notes", exact: true }).getByRole("link")).toHaveCount(1);
+  } finally {
+    await phone.close();
+  }
+});
+
+test("a device deletes a Synced note it has never opened", async ({ page, browser }) => {
+  const email = await signIn(page, "unopened");
+  const id = await createNote(page);
+  await editor(page).fill("delete me from elsewhere");
+  await waitForStoredContent(page, id, "delete me from elsewhere");
+  await page.getByRole("button", { name: "Local only" }).click();
+  await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
+  await expect(syncStatus(page)).toHaveText("Synced");
+
+  const otherContext = await browser.newContext();
+  try {
+    await otherContext.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
+    const other = await otherContext.newPage();
+    await signIn(other, "unopened", email);
+    const row = other.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: "delete me from elsewhere" });
+    await row.hover();
+    await row.getByRole("button", { name: "Options" }).click();
+    await other.getByRole("menuitem", { name: "Delete" }).click();
+    await other.getByRole("alertdialog").getByRole("button", { name: "Delete note" }).click();
+    await expect(row).toHaveCount(0);
+    await expect(other.getByRole("region", { name: "Your Notes", exact: true }).getByText("No notes yet.")).toBeVisible();
+
+    // The first device keeps its copy, as Local only, under the existing rule.
+    await expect(page.getByRole("button", { name: "Local only" })).toBeVisible({ timeout: 15_000 });
+    await expect(editor(page)).toContainText("delete me from elsewhere");
+  } finally {
+    await otherContext.close();
+  }
+});
+
+/* The tab's session lapses, as when another tab signs out or a refresh fails: it keeps its owner but loses its token. */
+async function lapseSession(page: Page) {
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage).filter((name) => name.startsWith("__convexAuth"))) {
+      localStorage.removeItem(key);
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: null, storageArea: localStorage }));
+    }
+  });
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+}
+
+test("a lapsed session doesn't delete a Synced note on this device alone", async ({ page }, testInfo) => {
+  await signIn(page, "lapsed");
+  const id = await createNote(page);
+  await editor(page).fill("Quarterly plan\nstill in the account");
+  await waitForStoredContent(page, id, "Quarterly plan\nstill in the account");
+  await page.getByRole("button", { name: "Local only" }).click();
+  await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
+  await expect(syncStatus(page)).toHaveText("Synced");
+
+  await lapseSession(page);
+  const row = page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: "Quarterly plan" });
+  await row.hover();
+  await row.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const confirmation = page.getByRole("alertdialog", { name: "Delete “Quarterly plan”?" });
+  await expect(confirmation).toContainText("Monotes erases the cloud copy 30 days later.");
+  await confirmation.getByRole("button", { name: "Delete note" }).click();
+
+  await expect(confirmation.getByRole("alert")).toHaveText(
+    "Your session has ended, so “Quarterly plan” wasn’t deleted. Sign in again to delete it from your account. Until then it stays on this device.",
+  );
+  await capture(page, testInfo, "delete-lapsed-session");
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(row).toHaveCount(1);
+  await expect.poll(async () => (await readStoredNote(page, id))?.cloudStatus).toBe("synced");
+});
+
+test("deleting a connected note names it and says agents lose access", async ({ page }, testInfo) => {
+  await signIn(page, "connected-delete");
+  const id = await createNote(page);
+  await editor(page).fill("Agent plan\nsteps");
+  await waitForStoredContent(page, id, "Agent plan\nsteps");
+  await shareWithAgent(page);
+
+  const row = page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: "Agent plan" });
+  await row.hover();
+  await row.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const confirmation = page.getByRole("alertdialog", { name: "Delete “Agent plan”?" });
+  await expect(confirmation).toContainText("agents lose access to it");
+  await capture(page, testInfo, "delete-connected-dialog");
+  await confirmation.getByRole("button", { name: "Delete note" }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(row).toHaveCount(0);
+  await expect.poll(() => readStoredNote(page, id)).toBeNull();
+});
+
 test("each owner has a separate space on a device", async ({ page }) => {
   const first = await signIn(page, "first");
   const id = await createNote(page);
@@ -395,7 +519,8 @@ test("each owner has a separate space on a device", async ({ page }) => {
   await waitForStoredContent(page, id, "only the first account");
 
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  // The open note can also offer Sign in once it leaves the owner's space, so check the sidebar's offer.
+  await expect(page.getByText("Sign in to sync notes to the cloud")).toBeVisible();
   await page.goto(`/${id}`);
   await expect(page.getByText("Note not found")).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
@@ -404,7 +529,7 @@ test("each owner has a separate space on a device", async ({ page }) => {
   await page.goto(`/${id}`);
   await expect(page.getByText("Note not found")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByText("Sign in to sync notes to the cloud")).toBeVisible();
 
   await signIn(page, "first", first);
   await page.goto(`/${id}`);
@@ -442,7 +567,8 @@ test("connect an agent with one message: code accepted, read verified, then it e
     const saved = await bash(connect, configDir);
     expect(saved).toContain("Saved Monotes access as");
     const [file] = await readdir(configDir);
-    expect(file).toMatch(/^127\.0\.0\.1-3108-[a-z0-9]+\.env$/);
+    const { hostname, port } = new URL(baseURL ?? "");
+    expect(file).toMatch(new RegExp(`^${hostname.replaceAll(".", "\\.")}-${port}-[a-z0-9]+\\.env$`));
     expect((await stat(path.join(configDir, file))).mode & 0o777).toBe(0o600);
     const accessFile = await readFile(path.join(configDir, file), "utf8");
     expect(saved).not.toContain(/MONOTES_AGENT_KEY=(\S+)/.exec(accessFile)?.[1] ?? "never");
@@ -601,3 +727,80 @@ test("the agent setup fits a phone screen", async ({ page }, testInfo) => {
   await capture(page, testInfo, "pairing-phone-waiting");
 });
 
+
+test("a deleted Synced note comes back with Undo, and from the account's Trash", async ({ page }, testInfo) => {
+  await signIn(page, "trash");
+  const id = await createNote(page);
+  await editor(page).fill("Garden plan\ntomatoes");
+  await waitForStoredContent(page, id, "Garden plan\ntomatoes");
+  await page.getByRole("button", { name: "Local only" }).click();
+  await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
+  await expect(syncStatus(page)).toHaveText("Synced");
+
+  const notes = page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem");
+  const deleteIt = async () => {
+    const row = notes.filter({ hasText: "Garden plan" });
+    await row.hover();
+    await row.getByRole("button", { name: "Options" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await page.getByRole("alertdialog", { name: "Delete “Garden plan”?" }).getByRole("button", { name: "Delete note" }).click();
+    await expect(notes.filter({ hasText: "Garden plan" })).toHaveCount(0);
+  };
+
+  await deleteIt();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByText("Restored “Garden plan”.")).toBeVisible();
+  await expect(notes.filter({ hasText: "Garden plan" })).toHaveCount(1);
+
+  await deleteIt();
+  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  const trashed = page.getByRole("list", { name: "Deleted notes" }).getByRole("listitem");
+  await expect(trashed).toHaveCount(1);
+  await expect(trashed.first()).toContainText("Garden plan");
+  await expect(trashed.first()).toContainText("Synced");
+  await capture(page, testInfo, "trash-synced-note");
+  await trashed.first().getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Trash is empty")).toBeVisible();
+  await notes.filter({ hasText: "Garden plan" }).click();
+  await expect(editor(page)).toContainText("tomatoes");
+});
+
+test("deleting the account signs out, keeps this device's notes as Local only, and signing in again starts empty", async ({ page }, testInfo) => {
+  const email = await signIn(page, "leaving");
+  const id = await createNote(page);
+  await editor(page).fill("Leaving plan\nexport first");
+  await waitForStoredContent(page, id, "Leaving plan\nexport first");
+  await page.getByRole("button", { name: "Local only" }).click();
+  await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
+  await expect(syncStatus(page)).toHaveText("Synced");
+
+  await page.getByRole("button", { name: "settings" }).click();
+  await page.getByRole("tab", { name: "Account" }).click();
+  await expect(page.getByText("Export your notes first from")).toBeVisible();
+  await capture(page, testInfo, "account-settings");
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  const confirmation = page.getByRole("alertdialog", { name: "Delete your account?" });
+  const action = confirmation.getByRole("button", { name: "Delete my account" });
+  await expect(action).toBeDisabled();
+  await confirmation.getByRole("textbox").fill(email);
+  // Not full page: resizing the window would swap the Settings dialog for its sheet and close this one.
+  await page.screenshot({ path: testInfo.outputPath("account-delete-dialog.png") });
+  await action.click();
+
+  await expect(page.getByText("Your account is being deleted. This device keeps its notes as Local only.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  // Listed while signed out, so it now belongs to the Local user.
+  await expect.poll(async () => (await readStoredNote(page, id))?.cloudStatus).toBe("local");
+  await expect(page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: "Leaving plan" })).toHaveCount(1);
+
+  // The same email makes a new, empty account, which offers to bring in the note this device kept.
+  await page.goto("/signin");
+  await page.getByLabel("Test email").fill(email);
+  await page.getByRole("button", { name: "Test sign in" }).click();
+  const offer = page.getByRole("dialog", { name: "Bring in notes from this device?" });
+  await expect(offer).toContainText("1 note written on this device");
+  await offer.getByRole("button", { name: "Not now" }).click();
+  await expect(page.getByText("No notes")).toBeVisible();
+  await page.goto("/trash");
+  await expect(page.getByText("Trash is empty")).toBeVisible();
+});

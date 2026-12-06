@@ -1,5 +1,6 @@
 import React from "react";
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import "@/components/sodium/styles.css";
 import "./globals.css";
 import { ConvexClientProvider } from "./convex-context-provider";
@@ -38,11 +39,12 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <ConvexAuthNextjsServerProvider>
       <html lang="en" suppressHydrationWarning>
@@ -53,6 +55,7 @@ export default function RootLayout({
             enableSystem={true}
             storageKey="monotes-theme"
             disableTransitionOnChange
+            nonce={nonce}
           >
             <SodiumPortalProvider>
               <EditorSettingsProvider>
