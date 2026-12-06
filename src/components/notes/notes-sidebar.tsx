@@ -61,6 +61,7 @@ import { useNoteSync } from "@/contexts/note-sync-context";
 import { useUploadQueue } from "@/contexts/upload-queue-context";
 import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
+import { LegalLinks } from "@/components/legal/legal-links";
 import { forgetLocalNote } from "@/lib/collab/store";
 import { downloadNote } from "@/lib/note-export";
 import { purgeLocalTrash, restoreLocalNote, trashLocalNote } from "@/lib/trash";
@@ -420,6 +421,7 @@ export default function NotesSidebar() {
               </div>
             )}
           </Authenticated>
+          <LegalLinks className="mt-1" />
         </SidebarFooter>
       </Sidebar>
       <Dialog role="alertdialog" open={deleteOpen} onOpenChange={setDeleteOpen}>
