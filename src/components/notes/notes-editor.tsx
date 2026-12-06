@@ -14,6 +14,7 @@ import { useVimCommands } from "@/hooks/useVimCommands";
 import { getNote } from "@/lib/local-notes";
 import { useUploadQueue, useUploadStatus } from "@/contexts/upload-queue-context";
 import { keepCursorOnCloudText } from "@/lib/cloud-text-extension";
+import { escapeThenTabLeaves, TAB_FOCUS_HINT, TAB_FOCUS_HINT_ID } from "@/lib/editor-tab-focus";
 import { startInsertWhenEmpty, vimWithMode, type VimMode } from "@/lib/vim-mode";
 import NotesMetadataBar from "./notes-metadata-bar";
 import RecoveryNotice from "./recovery-notice";
@@ -87,6 +88,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
     const exts = [
       markdown(),
       keepCursorOnCloudText,
+      escapeThenTabLeaves,
       ...editorThemeExtensions(),
       EditorView.scrollMargins.of(() => ({ top: 200, bottom: 200 })),
       keymap.of([{ key: "Mod-s", run: handleSave, preventDefault: true }]),
@@ -136,6 +138,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
       style={{ "--editor-font-size": `${settings.fontSize}px` } as CSSProperties}
     >
       <WelcomeDialog />
+      <p id={TAB_FOCUS_HINT_ID} className="sr-only">{TAB_FOCUS_HINT}</p>
       <div className="py-12">
         <NotesMetadataBar
           lastEdited={note?.updatedAt}

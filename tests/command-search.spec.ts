@@ -124,7 +124,7 @@ test("Tab skips command results while arrow keys choose the note to open", async
 
 test("search shortcut respects another open modal", async ({ page, isMobile }) => {
   await createNote(page);
-  await page.getByRole("button", { name: "settings", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog");
   await expect(settings).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
@@ -141,7 +141,7 @@ test("search shortcut respects another open modal", async ({ page, isMobile }) =
   await page.keyboard.press("Escape");
   await expect(searchDialog).toBeHidden();
   await openSidebar(page, isMobile);
-  await page.getByRole("button", { name: "Options", exact: true }).click();
+  await page.getByRole("button", { name: "Options for Untitled note", exact: true }).click();
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
   const confirmation = page.getByRole("alertdialog");
   await expect(confirmation).toBeVisible();

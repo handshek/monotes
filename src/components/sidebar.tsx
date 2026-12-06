@@ -138,9 +138,9 @@ function Sidebar({className, children, ...props}: React.ComponentProps<'div'>) {
   </div>;
 }
 
-/** The page beside the sidebar. */
-function SidebarInset({className, ...props}: React.ComponentProps<'main'>) {
-  return <main data-slot="sidebar-inset" className={cn('relative flex min-w-0 w-full flex-1 flex-col bg-page', className)} {...props}/>;
+/** The page beside the sidebar. A plain box: each page brings its own <main>, and a page has only one. */
+function SidebarInset({className, ...props}: React.ComponentProps<'div'>) {
+  return <div data-slot="sidebar-inset" className={cn('relative flex min-w-0 w-full flex-1 flex-col bg-page', className)} {...props}/>;
 }
 
 /** The sidebar's head row: panel-head, the app's name and its controls. */

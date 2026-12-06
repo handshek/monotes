@@ -3,7 +3,7 @@ import { capture, createNote, editor, openSidebar, readStoredNote, waitForStored
 
 async function deleteFromSidebar(page: Page, isMobile: boolean, title: string) {
   await openSidebar(page, isMobile);
-  await page.getByRole("button", { name: "Options", exact: true }).click();
+  await page.getByRole("button", { name: `Options for ${title}`, exact: true }).click();
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
   const confirmation = page.getByRole("alertdialog", { name: `Delete “${title}”?` });
   await confirmation.getByRole("button", { name: "Delete note", exact: true }).click();

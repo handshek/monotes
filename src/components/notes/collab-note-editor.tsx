@@ -12,6 +12,7 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { basicSetup } from "@uiw/codemirror-extensions-basic-setup";
 import { startInsertWhenEmpty, vimWithMode, type VimMode } from "@/lib/vim-mode";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
+import { escapeThenTabLeaves, TAB_FOCUS_HINT, TAB_FOCUS_HINT_ID } from "@/lib/editor-tab-focus";
 import NotesMetadataBar from "./notes-metadata-bar";
 import RecoveryNotice from "./recovery-notice";
 import WelcomeDialog from "./welcome-dialog";
@@ -144,6 +145,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
             hint.of(placeholder(notePlaceholder(current.vimMode))),
             setup.of(setupOptions(current)),
             keymap.of([indentWithTab]),
+            escapeThenTabLeaves,
             markdown(),
             ...editorThemeExtensions(),
             EditorView.scrollMargins.of(() => ({ top: 200, bottom: 200 })),
@@ -233,6 +235,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
       style={{ "--editor-font-size": `${settings.fontSize}px` } as CSSProperties}
     >
       <WelcomeDialog />
+      <p id={TAB_FOCUS_HINT_ID} className="sr-only">{TAB_FOCUS_HINT}</p>
       <div className="py-12">
         <NotesMetadataBar
           lastEdited={lastEdited}

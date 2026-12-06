@@ -325,7 +325,7 @@ export default function NotesSidebar() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
-                              aria-label="Options"
+                              aria-label={`Options for ${noteTitle(n.content)}`}
                               className="md:opacity-0 md:group-hover/note:opacity-100 md:group-focus-within/note:opacity-100 md:data-popup-open:opacity-100"
                             />
                           }

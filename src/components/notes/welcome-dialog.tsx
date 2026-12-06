@@ -40,7 +40,7 @@ const POINTS: Point[] = [
   },
   {
     title: "The top bar fades while you type",
-    body: "Move the pointer to bring it back.",
+    body: "Move the pointer, or press Tab or Esc, to bring it back.",
     when: "pointer",
   },
   {
