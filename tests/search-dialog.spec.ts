@@ -64,6 +64,8 @@ test("search filters local notes offline and opens a result with keyboard or tou
   await search.fill("COPPER canyon");
   await expect(dialog.getByRole("option")).toHaveCount(1);
   await expect(dialog.getByRole("option")).toContainText("A copper canyon destination.");
+  await expect(dialog.getByRole("option")).toContainText("Morning atlas");
+  await expect(dialog.locator("mark")).toHaveText("copper canyon");
   await expect(page).toHaveURL(new RegExp(`/${currentId}$`));
   await capture(page, testInfo, "offline-search-result");
   await context.setOffline(false);
