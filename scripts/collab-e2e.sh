@@ -91,8 +91,12 @@ set_env JWT_PRIVATE_KEY "$(printf '%s\n' "$KEYS" | sed -n 1p)"
 set_env JWKS "$(printf '%s\n' "$KEYS" | sed -n 2p)"
 set_env SITE_URL "http://127.0.0.1:$PORT"
 unset KEYS
+# The agent API answers only the app's proxy, which proves itself with this secret.
+PROXY_SECRET="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("base64url"))')"
+set_env MONOTES_AGENT_PROXY_SECRET "$PROXY_SECRET"
 wait_for "$SITE_URL/agent/v1/me"
-printf 'MONOTES_AGENT_API_ORIGIN=%s\n' "$SITE_URL" >>.env.local
+printf 'MONOTES_AGENT_API_ORIGIN=%s\nMONOTES_AGENT_PROXY_SECRET=%s\n' "$SITE_URL" "$PROXY_SECRET" >>.env.local
+unset PROXY_SECRET
 
 echo "Building the app"
 bun run build >"$WORK/build.log" 2>&1 || { tail -40 "$WORK/build.log"; exit 1; }

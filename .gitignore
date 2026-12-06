@@ -46,22 +46,8 @@ next-env.d.ts
 # browser verification artifacts
 /test-results/
 /playwright-report/
-/.audit/overnight/**/html/
-/.audit/overnight/**/test-results/
-/.audit/overnight/latest/
-
-# In-place search verification
-/.audit/search-dialog/**/html/
-/.audit/search-dialog/**/test-results/
-
-# Command search verification
-/.audit/command-search/**/html/
-/.audit/command-search/**/test-results/
-
-# Collaboration browser verification
-/.audit/collab/**/html/
-/.audit/collab/**/test-results/
-/.audit/collab/latest/
+# Local test evidence: screenshots, reports and traces with machine paths
+/.audit/
 
 # UI review captures (reports are kept)
 /.ui-review/**/*.png
