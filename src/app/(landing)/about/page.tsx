@@ -72,11 +72,12 @@ const faqs: { question: string; answer: ReactNode }[] = [
 ];
 
 const limits = [
-  { label: "Agent note length", value: "200,000 characters" },
+  { label: "Cloud note length", value: "200,000 characters" },
+  { label: "Cloud storage", value: "1,000 notes and 10 million characters per account" },
   { label: "Agent key requests", value: "120 a minute" },
   { label: "Connected agents", value: "20 per account" },
   { label: "Setup codes", value: "5 waiting, 30 an hour" },
-  { label: "Edit history", value: "Kept in full; not pruned during the beta" },
+  { label: "Edit history", value: "Kept in full for 30 days; older saved versions thinned to one a day, removed after a year" },
   { label: "Offline", value: "Edit offline once loaded; starting offline isn't supported" },
   { label: "Local only notes", value: "Clearing this site's data deletes them" },
 ];
