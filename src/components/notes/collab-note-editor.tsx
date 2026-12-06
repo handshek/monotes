@@ -162,7 +162,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
         },
         onAgentEdit: (name) => toast(`${name} edited this note`, { id: `agent-edit-${noteId}` }),
         onReset: () => {
-          toast.warn("Some changes couldn’t be merged. Monotes kept them for you to review.");
+          toast.warn("Some changes couldn’t be merged. Monotes put them under Kept text for you to review.");
           if (!cancelled) setGeneration((value) => value + 1);
         },
         onDisconnected: () => {
@@ -353,7 +353,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
             </AlertDescription>
             <AlertAction>
               <Button size="sm" onClick={() => sessionRef.current?.keepTextAndRestart()}>
-                Start again from the shared note
+                Start again from the cloud copy
               </Button>
             </AlertAction>
           </Alert>
@@ -416,7 +416,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
               <AlertTitle>Live editing unavailable</AlertTitle>
               <AlertDescription>
                 {phase.reason === "signed_out"
-                  ? "Sign in to keep editing this note. It’s shared with agents, so changes go through your Monotes account."
+                  ? "Sign in to keep editing this note. It’s connected for agents, so changes go through your Monotes account."
                   : phase.reason === "offline"
                     ? "Connect to the internet to open this note in this tab for the first time."
                     : "This note isn’t available in the account you’re signed in to."}

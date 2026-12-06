@@ -55,7 +55,7 @@ export default function RecoveryNotice({
         </AlertDescription>
         <AlertAction>
           <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
-            Review kept text
+            Review Kept text
           </Button>
         </AlertAction>
       </Alert>

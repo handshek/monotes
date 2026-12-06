@@ -28,8 +28,8 @@ export type RestoreReadiness = { ok: true } | { ok: false; reason: SendProblem |
 const RESTORE_BLOCKED: Record<SendProblem | "unsent", string> = {
   unsent: "This tab still has changes to send. Connect to the internet and try again.",
   note_too_long: "This note is over 200,000 characters on this device. Shorten it, then restore.",
-  too_large: "A change in this tab is too large to send. Start again from the shared note, then restore.",
-  queue_too_large: "This tab’s recent changes are too large to send. Start again from the shared note, then restore.",
+  too_large: "A change in this tab is too large to send. Start again from the cloud copy, then restore.",
+  queue_too_large: "This tab’s recent changes are too large to send. Start again from the cloud copy, then restore.",
   rejected: "Monotes couldn’t send this tab’s recent changes. Try sending again, then restore.",
 };
 type Checkpoint = FunctionReturnType<typeof api.collab.checkpoints>[number];

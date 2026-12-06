@@ -91,7 +91,7 @@ const START_ERRORS: Record<string, string> = {
   signed_out: "Sign in to connect an agent.",
   invalid_name: "Give the agent a name of 1–60 characters.",
   invalid_site: "Agent setup needs this page to be served over HTTPS.",
-  not_connected: "This note isn’t shared with agents.",
+  not_connected: "This note isn’t connected for agents.",
   invalid_replace: "That setup belongs to another note. Start again.",
   too_many_pending: "You have several setup messages waiting. Cancel one or wait 10 minutes.",
   rate_limited: "Too many setup messages this hour. Try again later.",

@@ -353,7 +353,7 @@ export class UploadQueue {
       case "connected":
         // Opening the note switches it over and keeps any differing text aside.
         await getDB().pendingUploads.delete(note.id);
-        if (note.cloudStatus === "local") throw new Error("This note is shared with agents in your account");
+        if (note.cloudStatus === "local") throw new Error("This note is connected for agents in your account");
         return;
       case "signed_out":
         throw new Error("Sign in to sync this note");

@@ -72,7 +72,7 @@ const faqs: { question: string; answer: ReactNode }[] = [
 ];
 
 const limits = [
-  { label: "Cloud note length", value: "200,000 characters" },
+  { label: "Synced or connected note length", value: "200,000 characters" },
   { label: "Cloud storage", value: "1,000 notes and 10 million characters per account" },
   { label: "Agent key requests", value: "120 a minute" },
   { label: "Connected agents", value: "20 per account" },

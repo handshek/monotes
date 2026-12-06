@@ -180,7 +180,7 @@ export default function NotesMetadataBar({
           )}
           {connected && (
             <>
-              <span role="status" aria-label="Sharing status" className="me-2 flex items-center">
+              <span role="status" aria-label="Connection status" className="me-2 flex items-center">
                 <Status size="sm" status={connectionTone(connected.status)}>
                   {connectionLabel(connected.status)}
                 </Status>

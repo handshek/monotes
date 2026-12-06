@@ -12,7 +12,7 @@ import { capture, createNote, editor, readStoredNote, waitForStoredContent } fro
  */
 
 const liveEditor = (page: Page) => page.locator('.cm-content[data-collab="true"]');
-const sharingStatus = (page: Page) => page.getByRole("status", { name: "Sharing status" });
+const sharingStatus = (page: Page) => page.getByRole("status", { name: "Connection status" });
 const syncStatus = (page: Page) => page.getByRole("status", { name: "Sync status" });
 
 async function signIn(page: Page, label: string, email = `${label}-${Date.now()}@example.test`) {
@@ -387,11 +387,11 @@ test("a Synced note follows its owner to another device and neither copy loses t
     await expect(syncStatus(other)).toHaveText("Syncing");
     await expect(syncStatus(other)).toHaveText("Synced", { timeout: 15_000 });
     await page.context().setOffline(false);
-    await expect(page.getByRole("button", { name: "Review kept text" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Review Kept text" })).toBeVisible({ timeout: 30_000 });
     await expect(editor(page)).toContainText("offline typing");
     await expect(syncStatus(page)).toHaveText("Synced", { timeout: 30_000 });
     await expect(editor(other)).toContainText("offline typing", { timeout: 15_000 });
-    await page.getByRole("button", { name: "Review kept text" }).click();
+    await page.getByRole("button", { name: "Review Kept text" }).click();
     await expect(page.getByRole("dialog")).toContainText("and more");
   } finally {
     await otherContext.close();
@@ -657,7 +657,7 @@ test("a resumed setup keeps its agent and access, and cancelling removes only it
   expect((await agent.read(id)).status).toBe(200);
 });
 
-test("an agent that first reads another shared note can leave the setup without losing access", async ({ page, request }) => {
+test("an agent that first reads another connected note can leave the setup without losing access", async ({ page, request }) => {
   await signIn(page, "elsewhere");
   const alpha = await createNote(page);
   await editor(page).fill("# Alpha\n");

@@ -80,7 +80,7 @@ interface DeleteTarget {
 }
 
 const DELETE_EFFECT: Record<NotePlace, string> = {
-  device: "It moves to Trash on this device, with any text Monotes kept for it, and is erased 30 days later.",
+  device: "It moves to Trash on this device, with any Kept text, and is erased 30 days later.",
   account:
     "It leaves your account and this device now and moves to Trash. Monotes erases the cloud copy 30 days later. A device that already has a copy keeps it, as Local only.",
   connected:

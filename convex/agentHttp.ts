@@ -161,7 +161,7 @@ export const agentRequest = httpAction(async (ctx, request) => {
   }
   if (path.length === 2 && path[0] === "notes") {
     const noteId = path[1];
-    if (!NOTE_ID.test(noteId)) return failure(404, "not_found", "No note with this id is shared with this agent.");
+    if (!NOTE_ID.test(noteId)) return failure(404, "not_found", "This agent has no access to a note with this id.");
     if (request.method === "GET") {
       return respond(await ctx.runMutation(internal.agentApi.readNote, { connectionId, noteId }));
     }

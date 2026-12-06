@@ -292,7 +292,7 @@ describe("first upload", () => {
     await getDB().notes.put(row("text", "local"));
     const cloud = new MemoryCloud();
     cloud.rows.set(NOTE, { content: "shared", updatedAt: 1, revision: 1, connected: true });
-    await expect(startQueue(cloud).syncToCloud(NOTE)).rejects.toThrow("shared with agents");
+    await expect(startQueue(cloud).syncToCloud(NOTE)).rejects.toThrow("connected for agents");
     expect((await getDB().notes.get(NOTE))?.cloudStatus).toBe("local");
   });
 });
