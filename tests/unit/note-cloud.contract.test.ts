@@ -1,10 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import { convexNoteCloud, type NoteCloud } from "../../src/lib/note-cloud";
 import { enableNote, setup, signIn, TestClient, type Owner } from "./backend-helpers";
 import { MemoryCloud } from "./memory-cloud";
 import { MAX_NOTE_CHARS } from "../../convex/lib/collabCore";
 import { MAX_ACCOUNT_CHARS } from "../../convex/lib/usage";
+
+// Stop syncing schedules the cloud copy's erasure; keep it queued so it can't
+// run after a test's backend is gone.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const NOTE = "Note000001";
 const note = (content: string, updatedAt = 1) => ({ id: NOTE, content, updatedAt });
