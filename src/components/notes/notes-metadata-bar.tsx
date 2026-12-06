@@ -1,9 +1,10 @@
 "use client";
 
 import { Authenticated, Unauthenticated } from "convex/react";
-import { useRouter } from "next/navigation";
+import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import React, { useEffect, useState } from "react";
 import SyncModal from "./sync-modal";
+import StopSyncDialog from "./stop-sync-dialog";
 import {
   Dialog,
   DialogAction,
@@ -17,6 +18,7 @@ import {
 } from "@/components/sodium/ui/dialog";
 import { Button } from "@/components/sodium/ui/button";
 import { Status, type StatusValue } from "@/components/sodium/ui/status";
+import { Tag } from "@/components/sodium/ui/tag";
 import { Icon, DataBase, Edit, History, Key, Time, View } from "@/components/sodium/icon";
 import { cn } from "@/lib/sodium/utils";
 import { formatExactTime, useRelativeTime } from "@/lib/relative-time";
@@ -24,6 +26,7 @@ import AgentAccessDialog, { REOPEN_KEY } from "@/components/agents/agent-access-
 import NoteHistoryDialog, { type RestoreReadiness } from "./note-history-dialog";
 import type { SessionStatus } from "@/lib/collab/session";
 import type { UploadStatus } from "@/lib/upload-queue";
+import type { VimMode } from "@/lib/vim-mode";
 
 interface NotesMetadataBarProps {
   lastEdited?: number;
@@ -36,18 +39,31 @@ interface NotesMetadataBarProps {
     status: SessionStatus | null;
     epoch: string;
     flushForRestore: () => Promise<RestoreReadiness>;
+    stopLiveEditing: () => Promise<void>;
   };
   /* Saves pending typing and returns this device's text, before connecting. */
   prepareConnect?: () => Promise<string>;
   /* Switches between the editor and the read-only preview. */
   preview?: { open: boolean; toggle: () => void };
+  /* The editor's Vim mode, while Vim is on. */
+  vimMode?: VimMode;
 }
+
+const VIM_MODE_LABEL: Record<VimMode, string> = {
+  normal: "Normal",
+  insert: "Insert",
+  visual: "Visual",
+  replace: "Replace",
+};
 
 const UPLOAD_STATUS: Record<UploadStatus, { label: string; tone: StatusValue }> = {
   synced: { label: "Synced", tone: "ok" },
   syncing: { label: "Syncing", tone: "running" },
   waiting: { label: "Waiting to upload", tone: "paused" },
   sign_in: { label: "Sign in to sync", tone: "warn" },
+  too_large: { label: "Too long to sync", tone: "warn" },
+  storage_full: { label: "Cloud storage full", tone: "warn" },
+  invalid: { label: "Can’t sync", tone: "fail" },
 };
 
 function connectionLabel(status: SessionStatus | null): string {
@@ -95,9 +111,11 @@ export default function NotesMetadataBar({
   connected,
   prepareConnect,
   preview,
+  vimMode,
 }: NotesMetadataBarProps) {
-  const router = useRouter();
+  const goToSignIn = useGoToSignIn();
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [stopSyncOpen, setStopSyncOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [agentAccessOpen, setAgentAccessOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -121,12 +139,18 @@ export default function NotesMetadataBar({
   return (
     <React.Fragment>
       <div
+        data-slot="note-status-bar"
         className={cn(
           "@container flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 py-4 type-label-sm text-text-2",
           className,
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
+          {vimMode && (
+            <span role="status" aria-label="Vim mode" className="me-2 flex">
+              <Tag size="sm">{VIM_MODE_LABEL[vimMode]}</Tag>
+            </span>
+          )}
           <Icon icon={Time} />
           {lastEdited ? (
             <time
@@ -201,10 +225,19 @@ export default function NotesMetadataBar({
             </>
           )}
           {!connected && cloudStatus !== "local" && (
-            <span role="status" aria-label="Sync status" className="ms-2 flex items-center">
-              <Status size="sm" status={UPLOAD_STATUS[uploadStatus].tone}>
-                {UPLOAD_STATUS[uploadStatus].label}
-              </Status>
+            <span role="status" aria-label="Sync status" className="flex items-center">
+              {/* Mirrors Local only, which opens Sync to cloud: the status opens Stop syncing. */}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setStopSyncOpen(true)}
+                aria-haspopup="dialog"
+                title="Stop syncing"
+              >
+                <Status size="sm" status={UPLOAD_STATUS[uploadStatus].tone}>
+                  {UPLOAD_STATUS[uploadStatus].label}
+                </Status>
+              </Button>
             </span>
           )}
         </div>
@@ -216,6 +249,7 @@ export default function NotesMetadataBar({
           noteId={noteId}
           connected={Boolean(connected)}
           prepareConnect={prepareConnect}
+          stopLiveEditing={connected?.stopLiveEditing}
         />
       )}
       {noteId && connected && (
@@ -226,6 +260,9 @@ export default function NotesMetadataBar({
           epoch={connected.epoch}
           flushForRestore={connected.flushForRestore}
         />
+      )}
+      {noteId && !connected && (
+        <StopSyncDialog open={stopSyncOpen} onOpenChange={setStopSyncOpen} noteId={noteId} />
       )}
       {noteId && (
         <SyncModal
@@ -242,13 +279,14 @@ export default function NotesMetadataBar({
           </DialogHeader>
           <DialogBody>
             <DialogDescription>
-              To sync your notes to the cloud and access them from anywhere, you
-              need to sign in.
+              Sign in to sync this note to your account and open it on any
+              device where you sign in. Signing in also lets you connect a
+              coding agent to a note.
             </DialogDescription>
           </DialogBody>
           <DialogFooter>
             <DialogClose>Stay local</DialogClose>
-            <DialogAction onAction={() => router.push("/signin")}>Sign in</DialogAction>
+            <DialogAction onAction={goToSignIn}>Sign in</DialogAction>
           </DialogFooter>
         </DialogContent>
       </Dialog>

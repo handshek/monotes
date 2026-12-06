@@ -15,6 +15,8 @@ import {
   type AcceptedUpdate,
   type SubmittedUpdate,
 } from "./collabCore";
+import { patchNote } from "./noteListing";
+import { recordStorage } from "./usage";
 
 export type CollabNote = Doc<"notes"> & { collab: NonNullable<Doc<"notes">["collab"]> };
 
@@ -32,6 +34,12 @@ export async function findOwnedNote(ctx: QueryCtx, userId: Id<"users">, noteId: 
 export class HistoryError extends Error {}
 /* Thrown when serving a request would read more history than one transaction allows. */
 export class HistoryLimitError extends HistoryError {}
+/*
+ * Thrown when the requested range starts before the oldest stored update:
+ * retention removed it. Like a range too large to read, the caller's base
+ * is too old, and it starts again from the current text.
+ */
+export class HistoryCompactedError extends HistoryLimitError {}
 
 const ROW_OVERHEAD_BYTES = 128;
 
@@ -90,6 +98,11 @@ export async function loadUpdates(
     if (batch.toVersion >= upToVersion) break;
   }
   if (updates.length !== upToVersion - afterVersion) {
+    // Retention removes the oldest batches first, so stored history is
+    // always a contiguous run ending at the current version.
+    if (updates.length === 0 || updates[0].version > afterVersion + 1) {
+      throw new HistoryCompactedError("History before this version was removed");
+    }
     throw new HistoryError("Stored history is incomplete");
   }
   return updates;
@@ -121,7 +134,8 @@ export async function textAtVersion(ctx: QueryCtx, note: CollabNote, version: nu
     )
     .order("desc")
     .first();
-  if (!checkpoint) throw new HistoryError("No checkpoint covers this version");
+  // Connecting saves a checkpoint at version 0, so only retention leaves a gap.
+  if (!checkpoint) throw new HistoryCompactedError("No checkpoint covers this version");
   const updates = await loadUpdates(ctx, note._id, checkpoint.version, version);
   const text = replay(toText(await checkpointBody(ctx, checkpoint)), checkpoint.version, updates, version);
   if (!text) throw new HistoryError("Stored history is inconsistent");
@@ -160,7 +174,8 @@ export async function appendBatch(
     createdAt: now,
   });
   const content = text.toString();
-  await ctx.db.patch(note._id, {
+  await recordStorage(ctx, note.userId, { notes: 0, chars: content.length - note.content.length });
+  await patchNote(ctx, note, {
     content,
     updatedAt: now,
     collab: { ...note.collab, version: toVersion },
@@ -199,4 +214,54 @@ export async function connectionNames(
     names.set(id, connection?.name ?? "Removed agent");
   }
   return names;
+}
+
+// Rows of one table removed per purge run, so a long history is cleared over
+// several transactions instead of one that exceeds Convex's write limits.
+export const PURGE_BATCH = 200;
+
+/*
+ * Delete up to PURGE_BATCH rows of each history table for a note whose
+ * collaboration ended. Returns whether anything is left.
+ */
+export async function purgeHistoryBatch(ctx: MutationCtx, note: Id<"notes">): Promise<boolean> {
+  let more = false;
+  const steps = await ctx.db
+    .query("noteSteps")
+    .withIndex("by_note_to", (q) => q.eq("note", note))
+    .take(PURGE_BATCH + 1);
+  const checkpoints = await ctx.db
+    .query("noteCheckpoints")
+    .withIndex("by_note", (q) => q.eq("note", note))
+    .take(PURGE_BATCH + 1);
+  const activity = await ctx.db
+    .query("noteActivity")
+    .withIndex("by_note", (q) => q.eq("note", note))
+    .take(PURGE_BATCH + 1);
+  const clients = await ctx.db
+    .query("collabClients")
+    .withIndex("by_note_client", (q) => q.eq("note", note))
+    .take(PURGE_BATCH + 1);
+  for (const rows of [steps, checkpoints, activity, clients]) {
+    if (rows.length > PURGE_BATCH) more = true;
+  }
+  for (const step of steps.slice(0, PURGE_BATCH)) await ctx.db.delete(step._id);
+  for (const checkpoint of checkpoints.slice(0, PURGE_BATCH)) {
+    await ctx.db.delete(checkpoint.body);
+    await ctx.db.delete(checkpoint._id);
+  }
+  for (const entry of activity.slice(0, PURGE_BATCH)) await ctx.db.delete(entry._id);
+  for (const client of clients.slice(0, PURGE_BATCH)) await ctx.db.delete(client._id);
+  return more;
+}
+
+/* Whether a note still holds history from a collaboration that ended. */
+export async function hasHistory(ctx: QueryCtx, note: Id<"notes">): Promise<boolean> {
+  const [step, checkpoint, entry, client] = await Promise.all([
+    ctx.db.query("noteSteps").withIndex("by_note_to", (q) => q.eq("note", note)).first(),
+    ctx.db.query("noteCheckpoints").withIndex("by_note", (q) => q.eq("note", note)).first(),
+    ctx.db.query("noteActivity").withIndex("by_note", (q) => q.eq("note", note)).first(),
+    ctx.db.query("collabClients").withIndex("by_note_client", (q) => q.eq("note", note)).first(),
+  ]);
+  return Boolean(step || checkpoint || entry || client);
 }

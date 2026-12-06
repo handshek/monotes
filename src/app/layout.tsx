@@ -1,5 +1,6 @@
 import React from "react";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import "@/components/sodium/styles.css";
 import "./globals.css";
 import { ConvexClientProvider } from "./convex-context-provider";
@@ -8,17 +9,42 @@ import { Toaster } from "@/components/sodium/ui/toast";
 import { SodiumPortalProvider } from "@/lib/sodium/portal";
 import { ThemeProvider } from "@/components/theme-provider";
 import { EditorSettingsProvider } from "@/contexts/editor-settings-context";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_PROMISE, SODIUM, siteUrl } from "@/lib/site";
+
+const defaultTitle = `${SITE_NAME}: ${SITE_PROMISE.replace(/\.$/, "")}`;
 
 export const metadata: Metadata = {
-  title: "Monotes",
-  description: "A modern note-taking application built with Next.js and Convex",
+  metadataBase: siteUrl(),
+  applicationName: SITE_NAME,
+  title: { default: defaultTitle, template: `%s · ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    title: defaultTitle,
+    description: SITE_DESCRIPTION,
+    url: "/",
+    locale: "en",
+  },
+  twitter: { card: "summary_large_image", title: defaultTitle, description: SITE_DESCRIPTION },
 };
 
-export default function RootLayout({
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: SODIUM.light.page },
+    { media: "(prefers-color-scheme: dark)", color: SODIUM.dark.page },
+  ],
+};
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <ConvexAuthNextjsServerProvider>
       <html lang="en" suppressHydrationWarning>
@@ -29,6 +55,7 @@ export default function RootLayout({
             enableSystem={true}
             storageKey="monotes-theme"
             disableTransitionOnChange
+            nonce={nonce}
           >
             <SodiumPortalProvider>
               <EditorSettingsProvider>
