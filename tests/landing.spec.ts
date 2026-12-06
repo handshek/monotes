@@ -14,7 +14,7 @@ test("a first visit to / shows the landing page, and the note list once a note e
   await expect(page).toHaveURL(/\/[0-9A-Za-z]{10}$/);
   const welcome = page.getByRole("dialog", { name: "Welcome to Monotes" });
   await expect(welcome).toBeVisible();
-  await welcome.getByRole("button", { name: "Okay", exact: true }).click();
+  await welcome.getByRole("button", { name: "Start writing", exact: true }).click();
   await expect(editor(page)).toBeVisible();
 
   await page.goto("/");
