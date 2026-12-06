@@ -9,6 +9,7 @@ import { toast } from "@/components/sodium/ui/toast";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
 import { Unauthenticated } from "convex/react";
 import Link from "next/link";
+import { signInHref } from "@/lib/signin-redirect";
 import { useLocalNote } from "@/hooks/useLocalNote";
 import { useVimCommands } from "@/hooks/useVimCommands";
 import { getNote } from "@/lib/local-notes";
@@ -110,7 +111,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
             <EmptyTitle>Note not found</EmptyTitle>
             <EmptyDescription>
               No note with this link is saved on this device.
-              <Unauthenticated> If you saved it to your account, <Link href="/signin">sign in</Link> to open it.</Unauthenticated>
+              <Unauthenticated> If you saved it to your account, <Link href={signInHref(`/${id}`)}>sign in</Link> to open it.</Unauthenticated>
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>

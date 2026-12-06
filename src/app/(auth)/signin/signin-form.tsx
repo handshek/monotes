@@ -33,15 +33,16 @@ function GoogleMark() {
 
 export function SigninForm({
   className,
+  redirectTo,
   ...props
-}: React.ComponentProps<"div">) {
+}: React.ComponentProps<"div"> & { redirectTo?: string }) {
   const { signIn } = useAuthActions();
   const [isLoading, setIsLoading] = useState(false);
 
   const handleSignIn = async () => {
     setIsLoading(true);
     try {
-      await signIn("google");
+      await signIn("google", redirectTo ? { redirectTo } : undefined);
     } catch (error) {
       console.error(error);
       toast.fail("Failed to sign in with Google. Please try again.");
@@ -59,7 +60,8 @@ export function SigninForm({
         </FrameHeader>
         <FrameBody className="gap-4">
           <FrameDescription>
-            Sign in to sync your notes across devices.
+            Sign in to sync your notes across devices and connect coding
+            agents like Claude Code, Codex and Cursor to the notes you choose.
           </FrameDescription>
           <Button className="w-full" onClick={handleSignIn} pending={isLoading}>
             <GoogleMark />

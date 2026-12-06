@@ -1,11 +1,22 @@
 import {
   convexAuthNextjsMiddleware as convexAuthNextjsProxy,
   createRouteMatcher,
-  nextjsMiddlewareRedirect,
 } from "@convex-dev/auth/nextjs/server";
 import { NextResponse, type NextRequest } from "next/server";
 import { contentSecurityPolicy, createNonce } from "@/lib/security-headers";
 import { RETURNING_COOKIE } from "@/lib/returning-visitor";
+import { safeReturnPath } from "@/lib/signin-redirect";
+
+// Replaces the whole path and query: Convex Auth's nextjsMiddlewareRedirect
+// keeps the request's query, which would carry ?redirectTo= along. `path` is
+// always a path on this site: a literal, or a value safeReturnPath kept.
+function redirect(request: NextRequest, path: string) {
+  const url = request.nextUrl.clone();
+  const target = new URL(path, url);
+  url.pathname = target.pathname;
+  url.search = target.search;
+  return NextResponse.redirect(url);
+}
 
 const isSignInPage = createRouteMatcher(["/signin"]);
 const isHome = createRouteMatcher(["/"]);
@@ -14,8 +25,9 @@ const isHome = createRouteMatcher(["/"]);
 // fresh and sends signed-in people away from the sign-in page.
 export default convexAuthNextjsProxy(
   async (request, { convexAuth }) => {
+    // Send signed-in people on to where sign-in would have taken them.
     if (isSignInPage(request) && (await convexAuth.isAuthenticated())) {
-      return nextjsMiddlewareRedirect(request, "/");
+      return redirect(request, safeReturnPath(request.nextUrl.searchParams.get("redirectTo")) ?? "/");
     }
     // A browser that has never used the app and isn't signed in gets the
     // landing page at `/`; everyone else gets their notes.

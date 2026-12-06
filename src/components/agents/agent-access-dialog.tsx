@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
-import { useRouter } from "next/navigation";
+import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import { api } from "../../../convex/_generated/api";
 import { Button } from "@/components/sodium/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/sodium/ui/collapsible";
@@ -216,7 +216,7 @@ function NoteAccess({ noteId, noteTitle }: { noteId: string; noteTitle: string }
 
 export default function AgentAccessDialog({ open, onOpenChange, noteId, connected, prepareConnect }: AgentAccessDialogProps) {
   const { isAuthenticated, isLoading } = useConvexAuth();
-  const router = useRouter();
+  const goToSignIn = useGoToSignIn();
   const localContent = useLiveQuery(async () => (await getDB().notes.get(noteId))?.content ?? "", [noteId]);
   const noteTitle = titleOf(localContent ?? "");
   return (
@@ -233,7 +233,7 @@ export default function AgentAccessDialog({ open, onOpenChange, noteId, connecte
             <div className="flex flex-col gap-3">
               <AgentAccessExplanation />
               <p className="type-body-sm text-text-1">Agent access uses your Monotes account, so sign in first.</p>
-              <Button className="self-start" onClick={() => router.push("/signin")}>Sign in</Button>
+              <Button className="self-start" onClick={goToSignIn}>Sign in</Button>
             </div>
           ) : connected ? (
             <NoteAccess noteId={noteId} noteTitle={noteTitle} />

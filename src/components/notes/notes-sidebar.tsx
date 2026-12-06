@@ -63,6 +63,7 @@ import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
 import { LegalLinks } from "@/components/legal/legal-links";
 import { forgetLocalNote } from "@/lib/collab/store";
+import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import { downloadNote } from "@/lib/note-export";
 import { purgeLocalTrash, restoreLocalNote, trashLocalNote } from "@/lib/trash";
 
@@ -89,6 +90,7 @@ export default function NotesSidebar() {
   const { toggleSidebar, setOpenMobile } = useSidebar();
   const router = useRouter();
   const pathname = usePathname();
+  const goToSignIn = useGoToSignIn();
   const { signOut } = useAuthActions();
   const currentUser = useQuery(api.user.currentUser);
   const { syncNow } = useNoteSync();
@@ -372,12 +374,12 @@ export default function NotesSidebar() {
               <Button
                 variant="secondary"
                 className="w-full"
-                onClick={() => router.push("/signin")}
+                onClick={goToSignIn}
               >
                 Sign in
               </Button>
               <p className="type-caption text-text-2">
-                Sign in to sync notes to the cloud
+                Sign in to sync notes across devices and connect coding agents
               </p>
             </div>
           </Unauthenticated>

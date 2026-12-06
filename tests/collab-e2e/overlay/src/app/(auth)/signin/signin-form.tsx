@@ -17,7 +17,7 @@ import { Input } from "@/components/sodium/ui/input";
 const PASSWORD = "test-password-1234";
 const TEST_ACCOUNTS = ["alice@test.local", "bob@test.local"];
 
-export function SigninForm() {
+export function SigninForm({ redirectTo }: { redirectTo?: string }) {
   const { signIn } = useAuthActions();
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -38,7 +38,7 @@ export function SigninForm() {
       setPending(null);
       return;
     }
-    router.push("/");
+    router.push(redirectTo ?? "/");
   };
 
   return (
