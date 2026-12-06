@@ -17,6 +17,7 @@ import {
 } from "@/components/sodium/ui/dialog";
 import { Button } from "@/components/sodium/ui/button";
 import { Status, type StatusValue } from "@/components/sodium/ui/status";
+import { Tag } from "@/components/sodium/ui/tag";
 import { Icon, DataBase, History, Key, Time } from "@/components/sodium/icon";
 import { cn } from "@/lib/sodium/utils";
 import { formatExactTime, useRelativeTime } from "@/lib/relative-time";
@@ -24,6 +25,7 @@ import AgentAccessDialog, { REOPEN_KEY } from "@/components/agents/agent-access-
 import NoteHistoryDialog, { type RestoreReadiness } from "./note-history-dialog";
 import type { SessionStatus } from "@/lib/collab/session";
 import type { UploadStatus } from "@/lib/upload-queue";
+import type { VimMode } from "@/lib/vim-mode";
 
 interface NotesMetadataBarProps {
   lastEdited?: number;
@@ -39,13 +41,25 @@ interface NotesMetadataBarProps {
   };
   /* Saves pending typing and returns this device's text, before connecting. */
   prepareConnect?: () => Promise<string>;
+  /* The editor's Vim mode, while Vim is on. */
+  vimMode?: VimMode;
 }
+
+const VIM_MODE_LABEL: Record<VimMode, string> = {
+  normal: "Normal",
+  insert: "Insert",
+  visual: "Visual",
+  replace: "Replace",
+};
 
 const UPLOAD_STATUS: Record<UploadStatus, { label: string; tone: StatusValue }> = {
   synced: { label: "Synced", tone: "ok" },
   syncing: { label: "Syncing", tone: "running" },
   waiting: { label: "Waiting to upload", tone: "paused" },
   sign_in: { label: "Sign in to sync", tone: "warn" },
+  too_large: { label: "Too long to sync", tone: "warn" },
+  storage_full: { label: "Cloud storage full", tone: "warn" },
+  invalid: { label: "Can’t sync", tone: "fail" },
 };
 
 function connectionLabel(status: SessionStatus | null): string {
@@ -92,6 +106,7 @@ export default function NotesMetadataBar({
   className = "",
   connected,
   prepareConnect,
+  vimMode,
 }: NotesMetadataBarProps) {
   const router = useRouter();
   const [syncModalOpen, setSyncModalOpen] = useState(false);
@@ -125,6 +140,11 @@ export default function NotesMetadataBar({
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
+          {vimMode && (
+            <span role="status" aria-label="Vim mode" className="me-2 flex">
+              <Tag size="sm">{VIM_MODE_LABEL[vimMode]}</Tag>
+            </span>
+          )}
           <Icon icon={Time} />
           {lastEdited ? (
             <time
@@ -228,8 +248,8 @@ export default function NotesMetadataBar({
           </DialogHeader>
           <DialogBody>
             <DialogDescription>
-              To sync your notes to the cloud and access them from anywhere, you
-              need to sign in.
+              Sign in to sync this note to your account and open it on any
+              device where you sign in.
             </DialogDescription>
           </DialogBody>
           <DialogFooter>
