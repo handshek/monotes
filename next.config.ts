@@ -17,7 +17,14 @@ function buildCommit(): string {
 }
 
 const nextConfig: NextConfig = {
-  env: { NEXT_PUBLIC_APP_VERSION: version, NEXT_PUBLIC_APP_BUILD: buildCommit() },
+  // Always inline the DSN, even when unset, so a build without one drops the
+  // browser monitoring import instead of reading it at run time. The version
+  // and build commit fill in feedback emails.
+  env: {
+    NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "",
+    NEXT_PUBLIC_APP_VERSION: version,
+    NEXT_PUBLIC_APP_BUILD: buildCommit(),
+  },
   poweredByHeader: false,
   images: {
     remotePatterns: [

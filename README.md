@@ -123,6 +123,21 @@ bun run build
 bun run start
 ```
 
+## Report errors
+
+Error reporting is off unless you set a Sentry DSN. Without one, the build leaves the browser SDK out entirely, the server never loads it and nothing is sent, so development, tests and CI need no setup.
+
+| Variable | When | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SENTRY_DSN` | At build time | Turns on reporting for the browser, the Next.js server and the agent API route. Next.js inlines it into the build, so set it before `bun run build`. |
+| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | At build time, optional | Sentry's environment name. Defaults to `production`. |
+
+Events never carry note text, titles, agent keys, pairing codes or emails. The SDK collects no user, IP, header, cookie, body, query string or local-variable data. Each event is scrubbed again before it leaves: query strings and fragments are cut from URLs, and typing, click and console breadcrumbs are dropped. The browser SDK loads in its own chunk after startup, about 27 KB gzipped.
+
+The page's Content-Security-Policy adds the DSN's origin to `connect-src` automatically. The SDK chunk is loaded by Next.js's own scripts, so the nonce policy with `'strict-dynamic'` needs no `script-src` change.
+
+Convex functions report through Convex's built-in Sentry integration rather than the SDK. Set it up under the deployment's Settings → Integrations in the Convex dashboard; it needs the Convex Pro plan. Create that Sentry project with the Node.js platform.
+
 ## Feedback and the agent-setup funnel
 
 The sidebar's **Send feedback** link opens an email prefilled with the app version, the build commit and the browser. It never includes note text or the page address. The address is the `CONTACT_EMAIL` placeholder in `src/config/site.ts`; set it before launch.

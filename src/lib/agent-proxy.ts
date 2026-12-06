@@ -8,6 +8,7 @@
  */
 import { AGENT_PROXY_SECRET_HEADER, configuredProxySecret } from "../../convex/lib/agentProxySecret";
 import { readBoundedText } from "../../convex/lib/boundedBody";
+import { reportServerError } from "./monitoring/report";
 
 export const MAX_BODY_BYTES = 256 * 1024;
 export const UPSTREAM_TIMEOUT_MS = 15_000;
@@ -74,12 +75,14 @@ export async function forwardAgentRequest(request: Request, path: readonly strin
     });
   } catch (error) {
     if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      reportServerError(error, { area: "agent-proxy", code: "upstream_timeout" });
       return failure(
         504,
         "upstream_timeout",
         "Monotes didn't answer in time. Send the same request again unchanged; an edit with the same requestId is applied at most once.",
       );
     }
+    reportServerError(error, { area: "agent-proxy", code: "unavailable" });
     return failure(502, "unavailable", "Monotes couldn't reach its backend. Send the same request again shortly.");
   }
   const responseHeaders = new Headers({
