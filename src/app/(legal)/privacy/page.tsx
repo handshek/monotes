@@ -3,7 +3,7 @@ import { LegalDocument, LegalList, LegalSection, TextLink } from "@/components/l
 import { Fact } from "@/components/legal/facts";
 
 export const metadata: Metadata = {
-  title: "Privacy policy · Monotes",
+  title: "Privacy policy",
   description:
     "What Monotes stores, where it is stored, what agents can see, and how to delete your data.",
 };

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import DeadEndPage from "@/components/dead-end-page";
 
-export const metadata: Metadata = { title: "Page not found · Monotes" };
+export const metadata: Metadata = { title: "Page not found" };
 
 export default function NotFound() {
   return (
