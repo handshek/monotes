@@ -41,15 +41,15 @@ bun run typecheck
 
 The suite covers desktop Chromium and mobile WebKit. Desktop keyboard editing enters the default Vim insert mode. Mobile editing uses ordinary text input. The suite checks local creation, editing, reload, case-insensitive content search, offline edits followed by reconnect and reload, immediate reload durability, repeated sidebar search, and mobile drawer navigation. It also checks empty-note persistence, visible storage failures, draft recovery, and protection against stale drafts overwriting newer or deleted notes. Save-notification checks distinguish a durably saved draft from one displaced by a newer tab during manual saving, observation, or automatic settlement. Ordinary remote edits and identical-content resolutions stay quiet. Sidebar preview checks preserve twenty words across mixed whitespace and retain the blank-note fallback. Forced storage errors and delayed cross-tab notifications are confined to isolated test contexts.
 
-Offline persistence checks operate after the application has loaded. They do not establish that the application can boot or reload without a network connection. Cloud sync requires an authenticated account and is not claimed by these isolated local tests. The collaboration browser tests below cover it against a local backend.
+Offline checks in `tests/offline-start.spec.ts` need the production build, because the service worker registers only there. They load a note online, go offline, reload the note and `/`, edit, open `/new`, reconnect and confirm the text. They also check that the worker caches only the signed-out shell pages, and that a new build takes over an open tab, offers a reload and deletes the old caches. Cloud sync requires an authenticated account and is not claimed by these isolated local tests. The collaboration browser tests below cover it against a local backend.
 
-Characterize full offline reload with a running local server.
+Check a full offline reload separately with a running production server. The script exits non-zero unless the service worker serves the reload and the editor shows the note.
 
 ```sh
 MONOTES_BASE_URL=http://127.0.0.1:3107 bun scripts/check-offline-shell.ts
 ```
 
-Read the resulting JSON report separately from the regression suite. A browser may retain the old document after failed navigation. That retained editor does not prove an offline reload succeeded.
+It writes a JSON report. A browser may keep the old document after a failed navigation, so the script counts only a reload the worker served.
 
 ## Collaboration browser tests
 

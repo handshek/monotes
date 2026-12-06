@@ -16,6 +16,9 @@ function buildCommit(): string {
   }
 }
 
+// Names this build for the service worker, which keeps one set of caches per build.
+const build = process.env.VERCEL_GIT_COMMIT_SHA ?? Date.now().toString(36);
+
 const nextConfig: NextConfig = {
   // Always inline the DSN, even when unset, so a build without one drops the
   // browser monitoring import instead of reading it at run time. The version
@@ -24,6 +27,7 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "",
     NEXT_PUBLIC_APP_VERSION: version,
     NEXT_PUBLIC_APP_BUILD: buildCommit(),
+    NEXT_PUBLIC_MONOTES_BUILD: build,
   },
   poweredByHeader: false,
   images: {
