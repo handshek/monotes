@@ -22,6 +22,17 @@ const type = async (note: NoteContent, text: string) => saveNote(createDraft(not
 const pending = () => getDB().pendingUploads.get(NOTE);
 const settled = () => vi.waitFor(async () => expect(await pending()).toBeUndefined());
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/*
+ * Resolves once the queue has read the markers. Until then it sends every
+ * marker at once, so an edit made sooner skips the debounce.
+ */
+const loaded = (queue: UploadQueue) =>
+  new Promise<void>((resolve) => {
+    const unsubscribe = queue.subscribe(() => {
+      unsubscribe();
+      resolve();
+    });
+  });
 
 let stops: (() => void)[] = [];
 function startQueue(cloud: MemoryCloud, options: ConstructorParameters<typeof UploadQueue>[1] = {}) {
@@ -75,8 +86,7 @@ describe("UploadQueue", () => {
   it("debounces a burst of typing into one upload", async () => {
     await getDB().notes.put(row(""));
     const cloud = new MemoryCloud();
-    startQueue(cloud, { timing: { ...timing, debounceMs: 60 } });
-    await wait(5);
+    await loaded(startQueue(cloud, { timing: { ...timing, debounceMs: 200 } }));
     let note: NoteContent | null = row("");
     for (const text of ["a", "ab", "abc"]) {
       note = await type(note!, text);
@@ -151,8 +161,9 @@ describe("UploadQueue", () => {
     const cloud = new MemoryCloud();
     let release = () => {};
     cloud.gate = new Promise<void>((resolve) => { release = resolve; });
+    const upload = vi.spyOn(cloud, "upload");
     startQueue(cloud);
-    await wait(20);
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled());
     await type((await getDB().notes.get(NOTE))!, "second");
     cloud.gate = null;
     release();
@@ -308,7 +319,7 @@ describe("stop syncing", () => {
     await getDB().notes.put(synced("text"));
     const cloud = cloudWith("text");
     const queue = startQueue(cloud, { timing: { ...timing, debounceMs: 200 } });
-    await wait(30);
+    await loaded(queue);
     await type(synced("text"), "typed, not yet sent");
     await vi.waitFor(() => expect(queue.statusOf(NOTE)).toBe("syncing"));
     await queue.stopSyncing(NOTE);
@@ -353,9 +364,11 @@ describe("stop syncing", () => {
 
   it("stays Synced, with its upload still waiting, when the cloud copy can't be deleted", async () => {
     await getDB().notes.put(synced("text"));
-    await type(synced("text"), "unsent");
     const cloud = cloudWith("text");
     const queue = startQueue(cloud, { timing: { ...timing, debounceMs: 10_000 } });
+    await loaded(queue);
+    await type(synced("text"), "unsent");
+    await vi.waitFor(() => expect(queue.statusOf(NOTE)).toBe("syncing"));
     cloud.failNext = 1;
     await expect(queue.stopSyncing(NOTE)).rejects.toThrow("still Synced");
     expect(await stored()).toMatchObject({ content: "unsent", cloudStatus: "synced", cloudRevision: 1 });
