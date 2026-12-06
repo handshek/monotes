@@ -7,7 +7,9 @@
  * - The shell: the pages for `/`, `/new` and one note page, fetched without cookies. The server
  *   puts the signed-in session token into every page it renders for a signed-in request, so the
  *   worker never stores a page the browser asked for, only these anonymous copies. Each copy keeps
- *   the Content-Security-Policy it was served with, so its scripts still match its nonce.
+ *   the Content-Security-Policy it was served with, so its scripts still match its nonce. The
+ *   fetches carry the shell header, so `/` comes back as the note list rather than the landing
+ *   page a cookieless first visit gets.
  * - Static files: Next's hashed `/_next/static` files, the font and the icon.
  *
  * Navigations go to the network first. Only when that fails does a note route get the cached
@@ -27,6 +29,8 @@ const CACHE_PREFIX = "monotes-";
 // is read from IndexedDB, and the page takes its id from the address bar.
 const NOTE_SHELL = "/offlineApp";
 const SHELL_PAGES = ["/", "/new", NOTE_SHELL];
+// Tells the proxy (src/proxy.ts) that this cookieless request is for the app shell, not a first visit.
+const SHELL_HEADER = "X-Monotes-Offline-Shell";
 const PUBLIC_STATIC = ["/fonts/sodium/CommitMono-Regular.woff2", "/favicon.ico"];
 
 const SLUG = /^\/[0-9A-Za-z]{10}$/;
@@ -85,7 +89,7 @@ async function precache() {
   const files = new Set(PUBLIC_STATIC);
   for (const path of SHELL_PAGES) {
     // Without cookies, the server renders the signed-out page: no session token, no account.
-    const response = await fetch(path, { credentials: "omit", cache: "no-store" });
+    const response = await fetch(path, { credentials: "omit", cache: "no-store", headers: { [SHELL_HEADER]: "1" } });
     if (!response.ok || response.redirected) throw new Error(`Could not cache ${path}`);
     for (const file of staticFilesIn(await response.clone().text())) files.add(file);
     await shell.put(path, response);

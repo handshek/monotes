@@ -20,6 +20,9 @@ function redirect(request: NextRequest, path: string) {
 
 const isSignInPage = createRouteMatcher(["/signin"]);
 const isHome = createRouteMatcher(["/"]);
+// public/sw.js fetches the offline copy of `/` without cookies and with this header, so it gets the
+// note list a returning visitor opens rather than the landing page.
+const OFFLINE_SHELL_HEADER = "x-monotes-offline-shell";
 
 // Every page is open to signed-out visitors; the proxy keeps the auth session
 // fresh and sends signed-in people away from the sign-in page.
@@ -31,7 +34,12 @@ export default convexAuthNextjsProxy(
     }
     // A browser that has never used the app and isn't signed in gets the
     // landing page at `/`; everyone else gets their notes.
-    if (isHome(request) && !request.cookies.has(RETURNING_COOKIE) && !(await convexAuth.getToken())) {
+    if (
+      isHome(request) &&
+      !request.cookies.has(RETURNING_COOKIE) &&
+      !request.headers.has(OFFLINE_SHELL_HEADER) &&
+      !(await convexAuth.getToken())
+    ) {
       return withContentSecurityPolicy(request, new URL("/about", request.url));
     }
     return withContentSecurityPolicy(request);

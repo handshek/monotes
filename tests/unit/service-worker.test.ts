@@ -13,7 +13,7 @@ function loadWorker({ online }: { online: boolean }) {
   const listeners = new Map<string, Listener>();
   const stores = new Map<string, Map<string, Response>>();
   const puts: string[] = [];
-  const fetched: { url: string; credentials?: string }[] = [];
+  const fetched: { url: string; credentials?: string; headers?: HeadersInit }[] = [];
   const key = (request: Request | string) => new URL(typeof request === "string" ? request : request.url, ORIGIN).pathname;
   const open = async (name: string) => {
     const store = stores.get(name) ?? new Map<string, Response>();
@@ -34,7 +34,7 @@ function loadWorker({ online }: { online: boolean }) {
   };
   const fetch = async (input: Request | string, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input.url, ORIGIN).toString();
-    fetched.push({ url, credentials: init?.credentials });
+    fetched.push({ url, credentials: init?.credentials, headers: init?.headers });
     if (!online) throw new TypeError("Failed to fetch");
     return new Response(`<script src="/_next/static/chunks/app.js"></script>${url}`, { status: 200 });
   };
@@ -80,6 +80,8 @@ describe("service worker", () => {
     const shellPages = worker.fetched.filter(({ url }) => !url.includes("/_next/") && !url.includes("/fonts/") && !url.includes("favicon"));
     expect(shellPages.map(({ url }) => new URL(url).pathname)).toEqual(["/", "/new", "/offlineApp"]);
     expect(shellPages.every(({ credentials }) => credentials === "omit")).toBe(true);
+    // The proxy serves the note list, not the landing page, to a cookieless fetch with this header.
+    expect(shellPages.every(({ headers }) => new Headers(headers).get("x-monotes-offline-shell") === "1")).toBe(true);
     expect([...worker.stores.keys()]).toEqual(["monotes-shell-build-1", "monotes-static-build-1"]);
     expect([...worker.stores.get("monotes-static-build-1")!.keys()]).toContain("/_next/static/chunks/app.js");
   });
