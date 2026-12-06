@@ -7,6 +7,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { toast } from "@/components/sodium/ui/toast";
 import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
+import { clickableLinks } from "./clickable-links";
 import { Unauthenticated } from "convex/react";
 import Link from "next/link";
 import { signInHref } from "@/lib/signin-redirect";
@@ -88,6 +89,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
     const exts = [
       markdown(),
       keepCursorOnCloudText,
+      clickableLinks(),
       escapeThenTabLeaves,
       ...editorThemeExtensions(),
       EditorView.scrollMargins.of(() => ({ top: 200, bottom: 200 })),
