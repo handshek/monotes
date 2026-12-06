@@ -1,11 +1,11 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getSignedInUserId } from "./lib/auth";
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 
 export const currentUser = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) {
       return null;
     }
@@ -35,7 +35,7 @@ export const updateUserName = mutation({
     name: v.string(),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getSignedInUserId(ctx);
     if (userId === null) {
       throw new Error("Not authenticated");
     }

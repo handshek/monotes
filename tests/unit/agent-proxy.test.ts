@@ -5,8 +5,11 @@ import { readBoundedText } from "../../convex/lib/boundedBody";
 
 const fetchMock = vi.fn<typeof fetch>();
 
+const SECRET = "proxy-secret-for-tests-0123456789";
+
 beforeEach(() => {
   process.env.MONOTES_AGENT_API_ORIGIN = "http://backend.test";
+  process.env.MONOTES_AGENT_PROXY_SECRET = SECRET;
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -14,6 +17,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   delete process.env.MONOTES_AGENT_API_ORIGIN;
+  delete process.env.MONOTES_AGENT_PROXY_SECRET;
 });
 
 /* A chunked body with no Content-Length; records how much was pulled and whether it was cancelled. */
@@ -78,6 +82,33 @@ describe("agent API proxy", () => {
     expect(sent.get("Authorization")).toBe("Bearer mna_key");
     expect(init?.body).toBe("{\"a\":1}");
     expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("sends the shared secret in place of any copy the client supplied", async () => {
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    await forwardAgentRequest(
+      new Request("http://monotes.test/api/agent/v1/me", {
+        headers: { Authorization: "Bearer mna_key", "X-Monotes-Proxy-Secret": "guessed-by-the-client" },
+      }),
+      ["me"],
+    );
+    const sent = new Headers(fetchMock.mock.calls[0][1]?.headers);
+    expect(sent.get("X-Monotes-Proxy-Secret")).toBe(SECRET);
+    expect([...sent.keys()].sort()).toEqual(["authorization", "x-monotes-proxy-secret"]);
+  });
+
+  it("refuses to forward without a configured secret of at least 32 characters", async () => {
+    for (const value of [undefined, "short-secret"]) {
+      if (value === undefined) delete process.env.MONOTES_AGENT_PROXY_SECRET;
+      else process.env.MONOTES_AGENT_PROXY_SECRET = value;
+      const response = await forwardAgentRequest(
+        new Request("http://monotes.test/api/agent/v1/me", { headers: { Authorization: "Bearer mna_key" } }),
+        ["me"],
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ error: { code: "unavailable" } });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("answers 504 with resend guidance when the backend times out", async () => {
