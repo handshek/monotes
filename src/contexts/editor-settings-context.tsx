@@ -1,14 +1,12 @@
 "use client";
 
-import React, {
-  createContext,
-  useContext,
-  useState,
-  useEffect,
-  useCallback,
-  useMemo,
-} from "react";
+import React, { createContext, useContext, useCallback, useMemo } from "react";
 import { useIsTouchDevice } from "@/hooks/use-touch-device";
+import {
+  readStoredString,
+  useStoredString,
+  writeStoredString,
+} from "@/hooks/use-stored-string";
 import {
   DEFAULT_NOTE_MEASURE,
   isNoteMeasure,
@@ -51,37 +49,34 @@ const EditorSettingsContext = createContext<
   EditorSettingsContextType | undefined
 >(undefined);
 
+function parseSettings(stored: string | null | undefined): EditorSettings {
+  if (!stored) return DEFAULT_SETTINGS;
+  try {
+    const next = { ...DEFAULT_SETTINGS, ...JSON.parse(stored) };
+    if (!isNoteMeasure(next.measure)) next.measure = DEFAULT_NOTE_MEASURE;
+    return next;
+  } catch (e) {
+    console.error("Failed to parse editor settings", e);
+    return DEFAULT_SETTINGS;
+  }
+}
+
 export function EditorSettingsProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const [settings, setSettings] = useState<EditorSettings>(DEFAULT_SETTINGS);
-  const [mounted, setMounted] = useState(false);
+  // Settings live in localStorage. Until hydration ends they read as the
+  // defaults and loading, so the first render matches the server's HTML.
+  const stored = useStoredString(STORAGE_KEY);
+  const settings = useMemo(() => parseSettings(stored), [stored]);
+  const mounted = stored !== undefined;
   const isTouchDevice = useIsTouchDevice();
-
-  useEffect(() => {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        const next = { ...DEFAULT_SETTINGS, ...parsed };
-        if (!isNoteMeasure(next.measure)) next.measure = DEFAULT_NOTE_MEASURE;
-        setSettings(next);
-      } catch (e) {
-        console.error("Failed to parse editor settings", e);
-      }
-    }
-    setMounted(true);
-  }, []);
 
   const updateSetting = useCallback(
     <K extends keyof EditorSettings>(key: K, value: EditorSettings[K]) => {
-      setSettings((prev) => {
-        const next = { ...prev, [key]: value };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-        return next;
-      });
+      const prev = parseSettings(readStoredString(STORAGE_KEY));
+      writeStoredString(STORAGE_KEY, JSON.stringify({ ...prev, [key]: value }));
     },
     []
   );

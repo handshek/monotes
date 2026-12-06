@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useTheme } from "next-themes";
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { BUILT_IN_THEMES, fetchThemeFromUrl } from "@/lib/themes";
 import { useColorTheme } from "@/components/theme-provider";
 import { useThemes, PreviewColors } from "@/hooks/useThemes";
+import { useHydrated } from "@/hooks/use-hydrated";
 import {
   Icon,
   Checkmark,
@@ -162,12 +163,8 @@ function ThemeRow({
 
 function ModeControl() {
   const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
+  const mounted = useHydrated();
   const labelId = useId();
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   return (
     <div className="flex items-center justify-between gap-3">

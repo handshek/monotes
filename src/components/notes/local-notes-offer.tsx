@@ -18,18 +18,17 @@ import { toast } from "@/components/sodium/ui/toast";
 import { Icon, Document } from "@/components/sodium/icon";
 import { useClaimedAccount } from "@/contexts/upload-queue-context";
 import { bringLocalNotes, countLocalUserNotes } from "@/lib/local-notes";
+import { useStoredString, writeStoredString } from "@/hooks/use-stored-string";
 
 const OFFERED_PREFIX = "monotes-local-notes-offered:";
 
 const countLabel = (count: number) => (count === 1 ? "1 note" : `${count} notes`);
 
-function firstOffer(account: string) {
+function markOffered(account: string) {
   try {
-    if (localStorage.getItem(OFFERED_PREFIX + account)) return false;
-    localStorage.setItem(OFFERED_PREFIX + account, "1");
-    return true;
+    writeStoredString(OFFERED_PREFIX + account, "1");
   } catch {
-    return false;
+    // Without storage the offer comes back after a reload.
   }
 }
 
@@ -44,15 +43,22 @@ const OfferContext = createContext<{ count: number; show: () => void }>({ count:
 export function LocalNotesOfferProvider({ children }: { children: React.ReactNode }) {
   const account = useClaimedAccount();
   const count = useLiveQuery(async () => (account ? countLocalUserNotes() : 0), [account]) ?? 0;
+  const offered = useStoredString(account ? OFFERED_PREFIX + account : null);
   const [open, setOpen] = useState(false);
+  const [offeredTo, setOfferedTo] = useState<string | null>(null);
 
   // The dialog's words keep the last count while it closes after bringing them in.
   const [shown, setShown] = useState(count);
+  if (count > 0 && count !== shown) setShown(count);
 
+  // Offered once per account, the first time it has notes from this device to bring in.
+  if (account && count > 0 && offered === null && offeredTo !== account) {
+    setOfferedTo(account);
+    setOpen(true);
+  }
   useEffect(() => {
-    if (count > 0) setShown(count);
-    if (account && count > 0 && firstOffer(account)) setOpen(true);
-  }, [account, count]);
+    if (offeredTo) markOffered(offeredTo);
+  }, [offeredTo]);
 
   const bringIn = async () => {
     if (!account) return;

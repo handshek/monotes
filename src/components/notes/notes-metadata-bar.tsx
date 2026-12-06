@@ -102,6 +102,24 @@ function connectionTone(status: SessionStatus | null): StatusValue {
   }
 }
 
+/* Whether connecting this note asked for the agent access dialog to reopen. */
+function reopenRequested(noteId: string) {
+  try {
+    return sessionStorage.getItem(REOPEN_KEY) === noteId;
+  } catch {
+    // Without sessionStorage the person reopens the dialog themselves.
+    return false;
+  }
+}
+
+function clearReopenRequest(noteId: string) {
+  try {
+    if (sessionStorage.getItem(REOPEN_KEY) === noteId) sessionStorage.removeItem(REOPEN_KEY);
+  } catch {
+    // Nothing was stored.
+  }
+}
+
 export default function NotesMetadataBar({
   lastEdited,
   cloudStatus = "local",
@@ -117,21 +135,14 @@ export default function NotesMetadataBar({
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [stopSyncOpen, setStopSyncOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [agentAccessOpen, setAgentAccessOpen] = useState(false);
+  // Connecting swaps in the collaborative editor, whose bar mounts connected;
+  // it opens with the dialog so the person can go straight on to choosing
+  // which agents may use the note.
+  const [agentAccessOpen, setAgentAccessOpen] = useState(() => !!connected && !!noteId && reopenRequested(noteId));
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  // Connecting swaps in the collaborative editor; reopen the dialog there so
-  // the person can go straight on to choosing which agents may use the note.
   useEffect(() => {
-    if (!connected || !noteId) return;
-    try {
-      if (sessionStorage.getItem(REOPEN_KEY) === noteId) {
-        sessionStorage.removeItem(REOPEN_KEY);
-        setAgentAccessOpen(true);
-      }
-    } catch {
-      // Without sessionStorage the person reopens the dialog themselves.
-    }
+    if (connected && noteId) clearReopenRequest(noteId);
   }, [connected, noteId]);
 
   const editedAgo = useRelativeTime(lastEdited);

@@ -1,17 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/sodium/ui/button";
 import { Icon, Desktop, Moon, Sun } from "@/components/sodium/icon";
+import { useHydrated } from "@/hooks/use-hydrated";
 
 export default function ThemeToggeler() {
   const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useHydrated();
 
   if (!mounted) {
     // Holds the button's place until the stored theme is known.
