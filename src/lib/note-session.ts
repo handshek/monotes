@@ -1,5 +1,6 @@
 import { liveQuery } from "dexie";
-import { getNote, saveNote } from "@/lib/local-notes";
+import { discardEmptyNote, getNote, saveNote } from "@/lib/local-notes";
+import { holdOpen, whileClosedEverywhere } from "@/lib/open-notes";
 import { requestStoragePersistenceOnce } from "@/lib/storage-persistence";
 import type { LocalRevision, NoteContent } from "@/lib/local-db";
 import {
@@ -16,20 +17,32 @@ const LOAD_ERROR = "Couldn’t load this note. Reload to try again.";
 
 /* The device storage one open note needs. */
 export interface NoteStore {
-  observe(slug: string, onNote: (note: NoteContent | null) => void, onError: () => void): () => void;
+  /*
+   * Watch the note while this tab holds it open. Stopping the watch keeps the
+   * hold and returns its release, which resolves once other tabs see it closed.
+   */
+  observe(slug: string, onNote: (note: NoteContent | null) => void, onError: () => void): () => () => Promise<void>;
   save(draft: NoteDraft): Promise<NoteContent | null>;
+  /* Delete the note if it holds nothing and no tab has it open. */
+  discardIfEmpty(slug: string): Promise<boolean>;
 }
 
 export const deviceNoteStore: NoteStore = {
   observe(slug, onNote, onError) {
-    const subscription = liveQuery(async () => {
-      try {
-        return { note: await getNote(slug) };
-      } catch {
-        return null;
-      }
-    }).subscribe((result) => (result ? onNote(result.note) : onError()));
-    return () => subscription.unsubscribe();
+    let subscription: { unsubscribe(): void } | undefined;
+    const release = holdOpen(slug, () => {
+      subscription = liveQuery(async () => {
+        try {
+          return { note: await getNote(slug) };
+        } catch {
+          return null;
+        }
+      }).subscribe((result) => (result ? onNote(result.note) : onError()));
+    });
+    return () => {
+      subscription?.unsubscribe();
+      return release;
+    };
   },
   async save(draft) {
     const saved = await saveNote(draft);
@@ -37,6 +50,7 @@ export const deviceNoteStore: NoteStore = {
     if (saved?.content.trim()) void requestStoragePersistenceOnce();
     return saved;
   },
+  discardIfEmpty: (slug) => whileClosedEverywhere(slug, () => discardEmptyNote(slug)),
 };
 
 export interface NoteSnapshot {
@@ -67,7 +81,10 @@ export class NoteSession {
 
   constructor(readonly slug: string, private store: NoteStore = deviceNoteStore) {}
 
-  open = () => this.store.observe(this.slug, this.observe, this.failLoad);
+  open = () => {
+    const stop = this.store.observe(this.slug, this.observe, this.failLoad);
+    return () => void this.close(stop());
+  };
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -103,6 +120,31 @@ export class NoteSession {
     }
     return result;
   };
+
+  /*
+   * Leaving a note that holds nothing deletes it. The hold on the note lasts
+   * until this tab's last typing is on the device, so no other tab can delete
+   * the note under a save still in flight. A save that fails keeps the hold
+   * for the life of the page: the note stays, with the typing in this tab.
+   */
+  private async close(release: () => Promise<void>) {
+    try {
+      for (let draft = this.pending; draft; draft = this.pending) {
+        await this.persist(draft);
+        if (this.pending === draft) break;
+      }
+    } catch {
+      return;
+    }
+    const empty = !this.pending && this.currentNote()?.content === "";
+    await release();
+    if (!empty) return;
+    try {
+      await this.store.discardIfEmpty(this.slug);
+    } catch {
+      // The note stays; an empty note is harmless.
+    }
+  }
 
   private currentNote() {
     const { stored, optimistic } = this;
@@ -149,10 +191,18 @@ export class NoteSession {
   /* A draft left in this tab's session by a reload that beat the write. */
   private recoverDraft(stored: NoteContent | null) {
     const recovered = readPendingDraft(this.slug);
-    if (!recovered || this.settle(recovered, stored)) return;
+    if (!recovered) return;
+    // The note is gone. If it was deleted for holding nothing before this
+    // typing landed, saving brings it back; if the person deleted it, the
+    // typing goes with it.
+    if (!stored) {
+      void this.store.save(recovered).then(() => clearPendingDraft(recovered), () => {});
+      return;
+    }
+    if (this.settle(recovered, stored)) return;
     if (this.pending && compareNoteRevisions(this.pending, recovered) >= 0) return;
     this.pending = recovered;
-    this.optimistic = { ...stored!, ...recovered };
+    this.optimistic = { ...stored, ...recovered };
     this.isSaving = true;
     void this.persist(recovered).catch(() => {});
   }

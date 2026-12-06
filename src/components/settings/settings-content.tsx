@@ -12,6 +12,7 @@ import EditorSettings from "./editor-settings";
 import AppearanceSettings from "./appearance-settings";
 import GeneralSettings from "./general-settings";
 import BackupSettings from "./backup-settings";
+import AccountSettings from "./account-settings";
 
 const SETTINGS_TAB_STORAGE_KEY = "monotes-settings-tab";
 
@@ -20,6 +21,7 @@ const SETTINGS_TABS = [
   { value: "appearance", label: "Appearance" },
   { value: "editor", label: "Editor" },
   { value: "backup", label: "Backup" },
+  { value: "account", label: "Account" },
 ] as const;
 
 type TabType = (typeof SETTINGS_TABS)[number]["value"];
@@ -74,6 +76,9 @@ export function SettingsContent({ Body, description }: SettingsContentProps) {
         </TabsContent>
         <TabsContent value="backup">
           <BackupSettings />
+        </TabsContent>
+        <TabsContent value="account">
+          <AccountSettings />
         </TabsContent>
       </Body>
     </Tabs>
