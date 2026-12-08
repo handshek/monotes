@@ -23,7 +23,6 @@ import {
 import { HighlightedText } from "@/components/highlighted-text";
 import { summarizeSearchResult, UNTITLED_NOTE } from "@/lib/note-summary";
 import { useNoteSearch } from "@/hooks/useNoteSearch";
-import { usePrototypeChrome } from "./prototype/variants";
 import { NOTE_SHORTCUTS, useNoteActions, type NoteAction } from "@/lib/note-actions";
 
 interface NotesSearchDialogProps {
@@ -54,11 +53,12 @@ function SearchResults({
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const { notes, query, isLoading } = useNoteSearch(searchQuery);
-  // PROTOTYPE: the actions are listed only with the chrome prototype on. They sit above the notes, which changes
-  // what Enter opens on an empty search; that order is still to be decided.
-  const prototype = usePrototypeChrome();
+  // Empty anywhere but on a note: the open note publishes its actions and clears them when it closes.
   const noteActions = useNoteActions();
-  const actions = prototype ? matchingActions(noteActions, searchQuery) : [];
+  // The notes answer a search a moment after it is typed. The actions wait for them, so the list changes once and
+  // its first row, the one Enter runs, is a note whenever a note matches.
+  const settled = !isLoading && searchQuery.trim() === query;
+  const actions = settled ? matchingActions(noteActions, query) : [];
 
   return (
     <Command shouldFilter={false} label="Search notes" loop>
@@ -70,7 +70,7 @@ function SearchResults({
       />
       {isLoading ? (
         <CommandLoading>Loading notes...</CommandLoading>
-      ) : notes.length === 0 && actions.length === 0 ? (
+      ) : notes.length === 0 && (!settled || actions.length === 0) ? (
         <p role="status" className="px-inset py-6 text-center type-body-sm text-text-2">
           {query ? `No notes matching "${query}".` : "No notes yet."}
         </p>
@@ -79,15 +79,6 @@ function SearchResults({
         aria-label={query ? `Search results (${notes.length})` : "Recent notes"}
         aria-busy={searchQuery.trim() !== query}
       >
-        {/* What the open note can do, each with its shortcut: the palette is one of every action's three ways in. */}
-        <CommandGroup heading="This note">
-          {actions.map((action) => (
-            <CommandItem key={action.id} value={`action:${action.id}`} onSelect={() => onAction(action)} className="shrink-0">
-              <span className="min-w-0 truncate">{action.label}</span>
-              <CommandShortcut keys={NOTE_SHORTCUTS[action.id].keys} />
-            </CommandItem>
-          ))}
-        </CommandGroup>
         {!isLoading &&
           notes.map((note) => (
             <CommandItem
@@ -114,6 +105,18 @@ function SearchResults({
               </Link>
             </CommandItem>
           ))}
+        {/* What the open note can do, each with its shortcut. After the notes, so Enter on a new search still opens the
+            first note. */}
+        {actions.length > 0 && (
+        <CommandGroup heading="This note">
+          {actions.map((action) => (
+            <CommandItem key={action.id} value={`action:${action.id}`} onSelect={() => onAction(action)} className="shrink-0">
+              <span className="min-w-0 truncate">{action.label}</span>
+              <CommandShortcut keys={NOTE_SHORTCUTS[action.id].keys} />
+            </CommandItem>
+          ))}
+        </CommandGroup>
+        )}
       </CommandList>
       <CommandFooter>
         <CommandHint keys="up+down">Navigate</CommandHint>

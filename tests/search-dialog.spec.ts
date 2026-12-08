@@ -32,7 +32,8 @@ test("search stays inside the current note and dismisses without losing edits", 
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(search).toHaveValue("");
   await expect(search).toBeFocused();
-  await dialog.getByRole("option").click();
+  // An empty search also lists the open note's actions, after the notes.
+  await dialog.getByRole("option").first().click();
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/${id}$`));
   await expect(editor(page)).toHaveText(content);
@@ -56,7 +57,7 @@ test("search filters local notes offline and opens a result with keyboard or tou
   await expect(dialog.getByText('No notes matching "not-found-cobalt".', { exact: true })).toBeVisible();
   await expect(dialog.getByRole("option")).toHaveCount(0);
   await search.fill("   ");
-  await expect(dialog.getByRole("option")).toHaveCount(2);
+  await expect(dialog.getByRole("option").filter({ has: page.locator("a") })).toHaveCount(2);
   await search.press("ArrowDown");
   await expect(dialog.getByRole("option", { selected: true })).toContainText("A copper canyon destination.");
   await search.press("ArrowUp");

@@ -6,7 +6,6 @@ import { notFound, usePathname } from "next/navigation";
 import { isValidSlug } from "@/lib/ids";
 import { useEditorSettings } from "@/contexts/editor-settings-context";
 import { noteColumnStyle } from "@/lib/note-measure";
-import PrototypeSwitcher from "@/components/prototype/prototype-switcher";
 
 export default function Note() {
   // The id comes from the address, not the route params: offline, the service worker serves one
@@ -30,7 +29,6 @@ export default function Note() {
           {id && <NoteView key={id} noteId={id} />}
         </section>
       </main>
-      <PrototypeSwitcher />
     </div>
   );
 }

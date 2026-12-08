@@ -53,17 +53,11 @@ export interface NoteChromeProps {
 export interface NoteChrome {
   /* Which mode the note is in, named for a screen reader: Vim's, or the preview. Null on a phone, where Vim is off. */
   mode: { name: "Vim mode" | "View"; label: string } | null;
-  sync: SyncState & { actionLabel: string | null; run: (() => void) | null };
+  sync: SyncState;
   saveFailed: boolean;
   lastEdited?: number;
-  preview?: { open: boolean; toggle: () => void };
-  /* Only connected notes keep changes. */
-  openChanges: (() => void) | null;
-  openAgentAccess: (() => void) | null;
   /* The actions this note offers now, in the order a row of buttons shows them. */
   actions: NoteAction[];
-  /* Whether Vim is on, so the chrome can name the Ex commands. */
-  vim: boolean;
   /* The dialogs the actions open; render once. */
   dialogs: ReactNode;
 }
@@ -241,14 +235,10 @@ export function useNoteChrome({
       : vimMode
         ? { name: "Vim mode", label: VIM_MODE_LABEL[vimMode] }
         : null,
-    sync: { ...state, actionLabel: syncLabel, run: runSync },
+    sync: state,
     saveFailed,
     lastEdited,
-    preview,
-    openChanges,
-    openAgentAccess,
     actions,
-    vim: vimMode !== undefined,
     dialogs,
   };
 }

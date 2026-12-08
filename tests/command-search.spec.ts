@@ -84,11 +84,12 @@ test("command input stays visible while long results scroll in a short viewport"
   const dialog = page.getByRole("dialog", { name: "Search notes", exact: true });
   const input = dialog.getByRole("combobox", { name: "Search notes", exact: true });
   const list = dialog.getByRole("listbox");
-  await expect(dialog.getByRole("option")).toHaveCount(6);
+  // Six notes, then the open note's actions.
+  await expect(dialog.getByRole("option").filter({ hasText: "First visible preview line." })).toHaveCount(6);
   await dialog.evaluate(async element => { await Promise.all(element.getAnimations().map(animation => animation.finished)); });
   const before = await input.boundingBox();
   await input.press("End");
-  await expect(dialog.getByRole("option", { selected: true })).toContainText("Note 0.");
+  await expect(dialog.getByRole("option").last()).toHaveAttribute("aria-selected", "true");
   const after = await input.boundingBox();
   expect(after).toEqual(before);
   const scrolling = await list.evaluate(element => ({ scrollHeight: element.scrollHeight, clientHeight: element.clientHeight, scrollTop: element.scrollTop }));
@@ -111,7 +112,7 @@ test("Tab skips command results while arrow keys choose the note to open", async
   await editor(page).press("ControlOrMeta+k");
   const dialog = page.getByRole("dialog", { name: "Search notes", exact: true });
   const input = dialog.getByRole("combobox", { name: "Search notes", exact: true });
-  await expect(dialog.getByRole("option")).toHaveCount(2);
+  await expect(dialog.getByRole("option").filter({ hasText: "note for" })).toHaveCount(2);
   await input.press("Tab");
   await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeFocused();
   await page.keyboard.press("Shift+Tab");

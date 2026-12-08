@@ -25,7 +25,7 @@ test("preview renders the note read-only and safely, and returns to the editor",
   await editor(page).fill(NOTE);
   await waitForStoredContent(page, id, NOTE);
 
-  const toggle = page.getByRole("button", { name: "Preview", exact: true });
+  const toggle = page.getByRole("button", { name: "Preview Markdown", exact: true });
   await toggle.click();
   const preview = page.getByRole("article", { name: "Note preview" });
   await expect(preview.getByRole("heading", { name: "Launch plan", level: 1 })).toBeVisible();
@@ -43,7 +43,7 @@ test("preview renders the note read-only and safely, and returns to the editor",
   await expect(editor(page)).toBeHidden();
   await capture(page, testInfo, "markdown-preview");
 
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Back to editing", exact: true }).click();
   await expect(preview).toBeHidden();
   await expect(editor(page)).toBeVisible();
   await expect(editor(page)).toBeFocused();

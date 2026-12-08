@@ -8,7 +8,6 @@ import { LocalNotesOfferProvider } from "@/components/notes/local-notes-offer";
 import { QuietChromeProvider } from "@/contexts/quiet-chrome-context";
 import { markReturningVisitor } from "@/lib/returning-visitor";
 import { useEffect } from "react";
-import { usePrototypeParams } from "@/components/notes/prototype/variants";
 
 export default function NotesLayout({
   children,
@@ -19,9 +18,6 @@ export default function NotesLayout({
   useEffect(() => {
     markReturningVisitor();
   }, []);
-
-  // PROTOTYPE: reads ?hud= and ?actions= on any notes page, /new included, before it redirects to the note.
-  usePrototypeParams();
 
   return (
     <QuietChromeProvider>
