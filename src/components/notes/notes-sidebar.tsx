@@ -215,13 +215,24 @@ export default function NotesSidebar() {
 
   const handleDeleteNote = async (target: TrashTarget) => {
     const { id, title } = target;
-    await trash.moveToTrash(target);
+    const trashedTo = await trash.moveToTrash(target);
     // On a phone the drawer would cover the toast and its Undo.
     setOpenMobile(false);
-    toast(`Moved “${title}” to Trash.`, {
-      id: `note-deleted-${id}`,
-      action: { label: "Undo", onClick: () => void undoDelete(target) },
-    });
+    if (trashedTo === "nowhere") {
+      toast(`“${title}” was already deleted from your account.`, { id: `note-deleted-${id}` });
+    } else {
+      // A Synced note whose account copy was already gone waits in this device's Trash instead.
+      const orphaned = trashedTo === "device" && target.place !== "device";
+      toast(
+        orphaned
+          ? `Moved “${title}” to this device’s Trash. Its copy in your account was already deleted.`
+          : `Moved “${title}” to Trash.`,
+        {
+          id: `note-deleted-${id}`,
+          action: { label: "Undo", onClick: () => void undoDelete({ ...target, place: trashedTo === "device" ? "device" : target.place }) },
+        },
+      );
+    }
     if (currentNoteId === id) {
       router.push("/");
     }

@@ -166,7 +166,7 @@ export const backfillPurgeDates = internalMutation({
 export const TRASH_LIMIT = 100;
 
 /* Whether a deleted note can still be restored: its content isn't erased and its erasure date hasn't passed. */
-function inGraceWindow(note: Doc<"notes">, now: number) {
+export function inGraceWindow(note: Doc<"notes">, now: number) {
   return !!note.deletedAt && !note.purgedAt && note.purgeAt !== undefined && note.purgeAt > now;
 }
 
