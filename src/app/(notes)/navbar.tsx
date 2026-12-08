@@ -5,27 +5,19 @@ import { ButtonGroup, ButtonGroupSeparator } from "@/components/sodium/ui/button
 import { Icon, Add, SidebarToggle } from "@/components/sodium/icon";
 import { toast } from "@/components/sodium/ui/toast";
 import ThemeToggeler from "@/components/theme-toggeler";
-import { useRouter } from "next/navigation";
-import { createNewNote } from "@/lib/local-notes";
-import { generateSlug } from "@/lib/ids";
+import { useOpenNewNote } from "@/hooks/use-open-new-note";
 import { useSidebar } from "@/components/sidebar";
 import SettingsTrigger from "@/components/settings/settings-trigger";
 import { useQuietChrome } from "@/contexts/quiet-chrome-context";
 import { cn } from "@/lib/sodium/utils";
 
 export default function Navbar() {
-  const router = useRouter();
+  const openNewNote = useOpenNewNote();
   const { toggleSidebar, isMobile, open } = useSidebar();
   const { quiet, reveal } = useQuietChrome();
 
   const onCreateNew = async () => {
-    try {
-      const slug = generateSlug();
-      const note = await createNewNote(slug);
-      router.push(`/${note.id}`);
-    } catch {
-      toast.fail("Could not create note. Please try again.");
-    }
+    if (!(await openNewNote())) toast.fail("Could not create note. Please try again.");
   };
 
   return (

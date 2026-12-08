@@ -28,19 +28,18 @@ import {
 } from "@/components/sodium/ui/item";
 import { Icon, Add, Document, Search } from "@/components/sodium/icon";
 import { toast } from "@/components/sodium/ui/toast";
-import { generateSlug } from "@/lib/ids";
-import { createNewNote } from "@/lib/local-notes";
+import { useOpenNewNote } from "@/hooks/use-open-new-note";
 import { summarizeSearchResult, UNTITLED_NOTE } from "@/lib/note-summary";
 import { formatExactTime, formatRelativeTime } from "@/lib/relative-time";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useSidebar } from "@/components/sidebar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNoteSearch } from "@/hooks/useNoteSearch";
 import { listingOf } from "../../../convex/lib/noteListing";
 
 export default function NotesSearchList() {
-  const router = useRouter();
+  const openNewNote = useOpenNewNote();
   const searchParams = useSearchParams();
   const { openMobile } = useSidebar();
   const searchInput = useRef<HTMLInputElement>(null);
@@ -61,13 +60,7 @@ export default function NotesSearchList() {
   } = useNoteSearch(searchQuery);
 
   const onCreateNew = async () => {
-    try {
-      const slug = generateSlug();
-      const note = await createNewNote(slug);
-      router.push(`/${note.id}`);
-    } catch {
-      toast.fail("Could not create note. Please try again.");
-    }
+    if (!(await openNewNote())) toast.fail("Could not create note. Please try again.");
   };
 
   const onSearchChange = (value: string) => {

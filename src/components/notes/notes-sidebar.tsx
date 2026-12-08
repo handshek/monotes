@@ -47,11 +47,11 @@ import {
   User,
 } from "@/components/sodium/icon";
 import { toast } from "@/components/sodium/ui/toast";
-import { createNewNote, getNote } from "@/lib/local-notes";
+import { getNote } from "@/lib/local-notes";
 import { setCurrentOwner } from "@/lib/current-owner";
 import { LOCAL_OWNER } from "@/lib/local-db";
 import { useNoteList, type NoteListEntry } from "@/hooks/useNoteList";
-import { generateSlug } from "@/lib/ids";
+import { useOpenNewNote } from "@/hooks/use-open-new-note";
 import { noteTitle, summarizeNote, UNTITLED_NOTE, type NoteSummary } from "@/lib/note-summary";
 import { Authenticated, Unauthenticated, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
@@ -116,15 +116,10 @@ export default function NotesSidebar() {
     }
   };
 
+  const openNewNote = useOpenNewNote();
   const onCreateNew = async () => {
-    try {
-      const slug = generateSlug();
-      const note = await createNewNote(slug);
-      setOpenMobile(false);
-      router.push(`/${note.id}`);
-    } catch {
-      toast.fail("Could not create note. Please try again.");
-    }
+    if (await openNewNote()) setOpenMobile(false);
+    else toast.fail("Could not create note. Please try again.");
   };
 
   const onSearch = () => {
@@ -219,13 +214,24 @@ export default function NotesSidebar() {
 
   const handleDeleteNote = async (target: TrashTarget) => {
     const { id, title } = target;
-    await trash.moveToTrash(target);
+    const trashedTo = await trash.moveToTrash(target);
     // On a phone the drawer would cover the toast and its Undo.
     setOpenMobile(false);
-    toast(`Moved “${title}” to Trash.`, {
-      id: `note-deleted-${id}`,
-      action: { label: "Undo", onClick: () => void undoDelete(target) },
-    });
+    if (trashedTo === "nowhere") {
+      toast(`“${title}” was already deleted from your account.`, { id: `note-deleted-${id}` });
+    } else {
+      // A Synced note whose account copy was already gone waits in this device's Trash instead.
+      const orphaned = trashedTo === "device" && target.place !== "device";
+      toast(
+        orphaned
+          ? `Moved “${title}” to this device’s Trash. Its copy in your account was already deleted.`
+          : `Moved “${title}” to Trash.`,
+        {
+          id: `note-deleted-${id}`,
+          action: { label: "Undo", onClick: () => void undoDelete({ ...target, place: trashedTo === "device" ? "device" : target.place }) },
+        },
+      );
+    }
     if (currentNoteId === id) {
       router.push("/");
     }

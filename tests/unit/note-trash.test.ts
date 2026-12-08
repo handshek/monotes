@@ -24,12 +24,13 @@ const note = (id: string, fields: Partial<NoteContent> = {}): NoteContent => ({
 /* The account's Trash, answering as the server would, or failing like a lost connection. */
 class FakeAccountTrash implements AccountTrash {
   calls: string[] = [];
-  answer: "ok" | "signed_out" | "unreachable" | "missing" = "ok";
+  answer: "ok" | "signed_out" | "unreachable" | "forbidden" | "missing" = "ok";
   connected = false;
 
   private async reply<T>(call: string, ok: T, missing: T): Promise<T | { status: "signed_out" }> {
     this.calls.push(call);
     if (this.answer === "unreachable") throw new Error("network");
+    if (this.answer === "forbidden") throw new Error("[CONVEX M(collab:deleteCloudNote)] Server Error: Forbidden");
     if (this.answer === "signed_out") return { status: "signed_out" };
     return this.answer === "missing" ? missing : ok;
   }
@@ -139,6 +140,65 @@ describe("NoteTrash", () => {
       expect(await listLocalTrash(A)).toEqual([]);
     });
 
+    it("moves a Synced note whose account copy is already gone to this device's Trash, as a Local only note", async () => {
+      const db = getDB();
+      await db.notes.add(note("a", { content: "# Plan\nonly here", cloudRevision: 4 }));
+      await db.recoveries.add({ noteId: "a", text: "kept", reason: "unmerged", createdAt: 1 });
+      await db.pendingUploads.put({ noteId: "a", clock: 2 });
+      account.answer = "missing";
+
+      expect(await trash.moveToTrash({ id: "a", title: "Plan", place: "account", here: true })).toBe("device");
+
+      expect(await db.notes.get("a")).toBeUndefined();
+      expect(await db.pendingUploads.count()).toBe(0);
+      const [entry] = await listLocalTrash(A);
+      expect(entry).toMatchObject({ id: "a", owner: A, kept: [{ noteId: "a", text: "kept" }] });
+      expect(entry.note).toMatchObject({ content: "# Plan\nonly here", cloudStatus: "local" });
+      expect(entry.note.cloudRevision).toBeUndefined();
+
+      // Undo puts it back as a Local only note, so it isn't uploaded into a tombstone.
+      expect(await trash.restore({ id: "a", place: "device" })).toEqual({ status: "restored", connected: false });
+      expect(await db.notes.get("a")).toMatchObject({ content: "# Plan\nonly here", cloudStatus: "local" });
+      expect(await db.recoveries.count()).toBe(1);
+    });
+
+    it("moves a connected note whose account copy is already gone to this device's Trash, keeping unsent text", async () => {
+      const db = getDB();
+      await db.notes.add(note("c", { content: "# Plan\nsent", collab: { epoch: "e1" } }));
+      await db.collabClients.put({
+        noteId: "c",
+        clientId: "tab",
+        epoch: "e1",
+        version: 3,
+        text: "# Plan\nsent",
+        confirmedSeq: 0,
+        unconfirmed: [{ seq: 1, changes: JSON.stringify([11, [0, " and unsent"]]) }],
+        updatedAt: 1,
+      });
+      account.answer = "missing";
+
+      expect(await trash.moveToTrash({ id: "c", title: "Plan", place: "connected", here: true })).toBe("device");
+
+      expect(await db.notes.get("c")).toBeUndefined();
+      expect(await db.collabClients.count()).toBe(0);
+      const [entry] = await listLocalTrash(A);
+      expect(entry.note.collab).toBeUndefined();
+      expect(entry.note).toMatchObject({ content: "# Plan\nsent", cloudStatus: "local" });
+      expect(entry.kept.map((kept) => kept.text)).toEqual(["# Plan\nsent and unsent"]);
+    });
+
+    it("says nothing was left to delete when neither this device nor the account holds the note", async () => {
+      account.answer = "missing";
+      expect(await trash.moveToTrash({ id: "a", title: "Plan", place: "account", here: false })).toBe("nowhere");
+      expect(await listLocalTrash(A)).toEqual([]);
+    });
+
+    it("says a Synced note went to the account's Trash", async () => {
+      await getDB().notes.add(note("a"));
+      expect(await trash.moveToTrash({ id: "a", title: "Plan", place: "account", here: true })).toBe("account");
+      expect(await trash.moveToTrash({ id: "b", title: "Plan", place: "account", here: false })).toBe("account");
+    });
+
     it("refuses offline, before the account is asked, and keeps the note", async () => {
       await getDB().notes.add(note("a"));
       online = false;
@@ -156,6 +216,16 @@ describe("NoteTrash", () => {
         "Monotes couldn’t reach your account, so “Plan” wasn’t deleted. Try again.",
       );
       expect(await getDB().notes.get("a")).toBeDefined();
+    });
+
+    it("keeps the note when the account refuses with an error", async () => {
+      await getDB().notes.add(note("a"));
+      account.answer = "forbidden";
+      await expect(trash.moveToTrash({ id: "a", title: "Plan", place: "account", here: true })).rejects.toThrow(
+        "“Plan” wasn’t deleted",
+      );
+      expect(await getDB().notes.get("a")).toBeDefined();
+      expect(await listLocalTrash(A)).toEqual([]);
     });
 
     it("keeps the note when the session has ended", async () => {

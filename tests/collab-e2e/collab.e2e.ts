@@ -930,6 +930,62 @@ test("a deleted Synced note comes back with Undo, and from the account's Trash",
   await expect(editor(page)).toContainText("tomatoes");
 });
 
+test("deleting a connected note that another device erased keeps this device's copy in its Trash", async ({ page, browser }, testInfo) => {
+  const email = await signIn(page, "erased-elsewhere");
+  const id = await createNote(page);
+  await editor(page).fill("Launch checklist\nonly on this device now");
+  await waitForStoredContent(page, id, "Launch checklist\nonly on this device now");
+  await allowAgents(page);
+  await page.keyboard.press("Escape");
+  await page.goto("/");
+
+  // Another device deletes the note, then erases it from the account's Trash.
+  const otherContext = await browser.newContext();
+  try {
+    await otherContext.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
+    const other = await otherContext.newPage();
+    await signIn(other, "erased-elsewhere", email);
+    const otherRow = other.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: "Launch checklist" });
+    await otherRow.hover();
+    await otherRow.getByRole("button", { name: "Options" }).click();
+    await other.getByRole("menuitem", { name: "Delete" }).click();
+    await other.getByRole("alertdialog").getByRole("button", { name: "Delete note" }).click();
+    await expect(otherRow).toHaveCount(0);
+    await other.getByRole("button", { name: "Trash", exact: true }).click();
+    const erased = other.getByRole("list", { name: "Deleted notes" }).getByRole("listitem").filter({ hasText: "Launch checklist" });
+    await erased.getByRole("button", { name: "Delete forever" }).click();
+    await other.getByRole("alertdialog").getByRole("button", { name: "Delete forever" }).click();
+    await expect(other.getByText("Trash is empty")).toBeVisible();
+  } finally {
+    await otherContext.close();
+  }
+
+  // This device's copy is now the only one: deleting it here puts it in this device's Trash.
+  const notes = page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem");
+  const row = notes.filter({ hasText: "Launch checklist" });
+  await row.hover();
+  await row.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("alertdialog", { name: "Delete “Launch checklist”?" }).getByRole("button", { name: "Delete note" }).click();
+  await expect(
+    page.getByText("Moved “Launch checklist” to this device’s Trash. Its copy in your account was already deleted."),
+  ).toBeVisible();
+  await capture(page, testInfo, "delete-erased-elsewhere-toast");
+  await expect(row).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  const trashed = page.getByRole("list", { name: "Deleted notes" }).getByRole("listitem");
+  await expect(trashed).toHaveCount(1);
+  await expect(trashed.first()).toContainText("Launch checklist");
+  await expect(trashed.first()).toContainText("Local only");
+  await capture(page, testInfo, "trash-erased-elsewhere");
+  await trashed.first().getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Trash is empty")).toBeVisible();
+  await notes.filter({ hasText: "Launch checklist" }).click();
+  await expect(editor(page)).toContainText("only on this device now");
+  await expect(syncStatus(page)).toHaveText("Local only");
+});
+
 test("deleting the account signs out, keeps this device's notes as Local only, and signing in again starts empty", async ({ page }, testInfo) => {
   const email = await signIn(page, "leaving");
   const id = await createNote(page);

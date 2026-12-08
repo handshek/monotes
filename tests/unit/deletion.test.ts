@@ -169,6 +169,23 @@ describe("deleting a Synced note", () => {
     expect((await noteRow(t, userId))!.content).toBe("kept");
   });
 
+  it("answers missing once its content is erased, so a device holding a copy keeps it", async () => {
+    const t = setup();
+    const { userId, as: owner } = await signIn(t);
+    await owner.mutation(api.notes.uploadNote, { noteId: NOTE, content: "text", updatedAt: 1, baseRevision: null });
+    await owner.mutation(api.collab.deleteCloudNote, { noteId: NOTE });
+    const note = (await noteRow(t, userId))!._id;
+    // Still in the account's Trash: deleting again keeps it there.
+    expect(await owner.mutation(api.collab.deleteCloudNote, { noteId: NOTE })).toEqual({ status: "deleted" });
+
+    await passGraceWindow(t, note);
+    // Past its erasure date, even before the hourly job reaches it, nothing in the account can be restored.
+    expect(await owner.mutation(api.collab.deleteCloudNote, { noteId: NOTE })).toEqual({ status: "missing" });
+    await purge(t);
+    expect(await owner.mutation(api.collab.deleteCloudNote, { noteId: NOTE })).toEqual({ status: "missing" });
+    expect(await owner.mutation(api.collab.deleteCloudNote, { noteId: OTHER })).toEqual({ status: "missing" });
+  });
+
   it("deleting it twice keeps the first erasure date", async () => {
     const t = setup();
     const { userId, as: owner } = await signIn(t);

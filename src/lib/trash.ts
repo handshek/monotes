@@ -3,7 +3,7 @@ import type { ConvexReactClient } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import { getDB, type NoteContent, type TrashedNote } from "@/lib/local-db";
-import { forgetLocalNote } from "@/lib/collab/store";
+import { forgetLocalNote, queuedText } from "@/lib/collab/store";
 import { noteTitle } from "@/lib/note-summary";
 import type { UploadQueue } from "@/lib/upload-queue";
 
@@ -20,20 +20,34 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const LOCAL_TRASH_GRACE_MS = 30 * DAY_MS;
 
 /*
- * Move a Local only note and its Kept text into this device's Trash. Its
- * other per-note state goes, as with any deletion. False if there was no note.
+ * Move this device's copy of a note and its Kept text into this device's
+ * Trash, as a Local only note: usually it is one, and a Synced or connected
+ * note lands here only when its account copy is already gone. Text a tab
+ * hadn't sent to a connected note goes with it as Kept text. Its other
+ * per-note state goes, as with any deletion. False if there was no note.
  */
 export async function trashLocalNote(noteId: string, now = Date.now()) {
   const db = getDB();
   return db.transaction("rw", [db.notes, db.collabClients, db.recoveries, db.pendingUploads, db.trash], async () => {
     const note = await db.notes.get(noteId);
     if (!note) return false;
-    const kept = (await db.recoveries.where("noteId").equals(noteId).toArray()).map((record) => {
+    const kept: TrashedNote["kept"] = (await db.recoveries.where("noteId").equals(noteId).toArray()).map((record) => {
       const copy = { ...record };
       delete copy.id;
       return copy;
     });
-    await db.trash.put({ id: noteId, owner: note.owner, note, kept, deletedAt: now, purgeAt: now + LOCAL_TRASH_GRACE_MS });
+    const texts = new Set([note.content, ...kept.map((record) => record.text)]);
+    for (const client of await db.collabClients.where("noteId").equals(noteId).toArray()) {
+      const text = client.unconfirmed.length > 0 ? queuedText(client) : null;
+      if (text === null || texts.has(text) || !text.trim()) continue;
+      texts.add(text);
+      kept.push({ noteId, text, reason: "unsent", createdAt: now });
+    }
+    const localOnly: NoteContent = { ...note, cloudStatus: "local" };
+    delete localOnly.cloudRevision;
+    delete localOnly.collab;
+    delete localOnly.pulls;
+    await db.trash.put({ id: noteId, owner: note.owner, note: localOnly, kept, deletedAt: now, purgeAt: now + LOCAL_TRASH_GRACE_MS });
     await forgetLocalNote(noteId);
     return true;
   });
@@ -150,6 +164,13 @@ export interface TrashTarget {
   here?: boolean;
 }
 
+/*
+ * Which Trash a note went to. A Synced or connected note goes to this
+ * device's when its account copy was already gone, and nowhere when this
+ * device held no copy either.
+ */
+export type TrashedTo = "device" | "account" | "nowhere";
+
 export type RestoreResult = { status: "restored"; connected: boolean } | { status: "signed_out" } | { status: "failed" };
 
 /*
@@ -164,21 +185,29 @@ export class NoteTrash {
     private isOnline: () => boolean = () => navigator.onLine,
   ) {}
 
-  async moveToTrash({ id, title, place, here }: TrashTarget): Promise<void> {
+  async moveToTrash({ id, title, place, here }: TrashTarget): Promise<TrashedTo> {
     if (place === "device") {
       await trashLocalNote(id);
-      return;
+      return "device";
     }
     // The server confirms first: agent access ends, and the account forgets
     // the note, only once it does, so nothing leaves this device before then.
     if (!this.isOnline()) {
       throw new Error(`You’re offline, so “${title}” wasn’t deleted. Connect to the internet to delete it from your account.`);
     }
+    // Only an account that confirms it holds the note in its Trash lets this
+    // device forget its copy. One that holds no restorable copy (deleted and
+    // erased elsewhere, or never uploaded) leaves this device's copy as the
+    // only one, so it goes to this device's Trash instead.
     const result = await this.uploads
-      .deleteFromCloud(id, async () => {
+      .deleteFromCloud(id, async (): Promise<{ status: "signed_out" } | { status: TrashedTo }> => {
         const result = await this.account.remove(id);
-        if (result.status !== "signed_out" && here) await forgetLocalNote(id);
-        return result;
+        if (result.status === "signed_out") return result;
+        if (result.status === "deleted") {
+          if (here) await forgetLocalNote(id);
+          return { status: "account" };
+        }
+        return { status: here && (await trashLocalNote(id)) ? "device" : "nowhere" };
       })
       .catch(() => {
         throw new Error(`Monotes couldn’t reach your account, so “${title}” wasn’t deleted. Try again.`);
@@ -188,6 +217,7 @@ export class NoteTrash {
         `Your session has ended, so “${title}” wasn’t deleted. Sign in again to delete it from your account. Until then it stays on this device.`,
       );
     }
+    return result.status;
   }
 
   async restore({ id, place }: Pick<TrashTarget, "id" | "place">): Promise<RestoreResult> {
