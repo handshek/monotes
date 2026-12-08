@@ -1,5 +1,6 @@
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
+import monotes from "./eslint-rules/monotes.mjs";
 
 const eslintConfig = [
   {
@@ -19,6 +20,17 @@ const eslintConfig = [
       "react-hooks/set-state-in-effect": "error",
       "react-hooks/refs": "error",
     },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}", "convex/**/*.ts"],
+    plugins: { monotes },
+    rules: { "monotes/context-terms": "error" },
+  },
+  {
+    files: ["src/app/**/*.{ts,tsx}"],
+    ignores: ["src/app/layout.tsx"],
+    plugins: { monotes },
+    rules: { "monotes/no-site-name-in-title": "error" },
   },
 ];
 
