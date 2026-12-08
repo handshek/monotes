@@ -88,7 +88,8 @@ test.describe("with a mouse and a keyboard", () => {
   test("a title that fits shows no tooltip, even when the line after it is cut off", async ({ page }) => {
     await writeNote(page, SHORT);
     await writeNote(page, `Errands\n${"a preview long enough that the row has to cut it off somewhere ".repeat(2)}`);
-    await writeNote(page, "");
+    // A note is only saved once something is typed into it; text that is all spaces still lists as untitled.
+    await writeNote(page, " ");
     await leaveList(page);
     const cutPreview = row(page, "Errands");
     // The row does truncate; only its title is whole.
