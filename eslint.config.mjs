@@ -27,6 +27,30 @@ const eslintConfig = [
     rules: { "monotes/context-terms": "error" },
   },
   {
+    // Every type role is Commit Mono (AGENTS.md); tests/unit/fonts.test.ts guards the CSS side.
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["next/font", "next/font/*"],
+              message: "Monotes sets every type role in Commit Mono, loaded by src/components/sodium/tokens.css. Use a type-* class.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Property[key.name='fontFamily'] > Literal[value!=/^(Commit Mono|inherit|var\\(--font-(mono|sans)\\))$/]",
+          message: 'Set fontFamily to "var(--font-mono)", or "Commit Mono" where CSS variables don\'t reach (next/og images).',
+        },
+      ],
+    },
+  },
+  {
     files: ["src/app/**/*.{ts,tsx}"],
     ignores: ["src/app/layout.tsx"],
     plugins: { monotes },
