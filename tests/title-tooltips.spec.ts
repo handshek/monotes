@@ -221,9 +221,10 @@ test.describe("with a mouse and a keyboard", () => {
     await expect(editor(page)).toBeVisible();
     const listed = Date.now() - started;
     test.info().annotations.push({ type: "300 notes listed after reload", description: `${listed}ms` });
-    // A whole page load with the list in it. Measured near 700ms on a laptop; a row that measured or observed itself
-    // while rendering would push this well past the budget.
-    expect(listed).toBeLessThan(4000);
+    // A whole page load with the list in it: near 150ms on a laptop against a production build, the same as before
+    // the rows had tooltips. The budget is loose enough for a slow machine and tight enough to catch a list that got
+    // several times dearer.
+    expect(listed).toBeLessThan(1500);
 
     // Each row keeps the props it rendered with for as long as it does not render again.
     const rowProps = () =>
