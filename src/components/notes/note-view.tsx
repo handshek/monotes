@@ -6,7 +6,7 @@ import { useConvex, useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { getDB } from "@/lib/local-db";
 import { hydrateCloudNote, markConnected } from "@/lib/collab/store";
-import { getNote } from "@/lib/local-notes";
+import { openNote } from "@/lib/local-notes";
 import { useCurrentOwner } from "@/lib/current-owner";
 import { useUploadQueue } from "@/contexts/upload-queue-context";
 import { noteTitle } from "@/lib/note-summary";
@@ -26,7 +26,8 @@ import { Button } from "@/components/sodium/ui/button";
 export default function NoteView({ noteId }: { noteId: string }) {
   const convex = useConvex();
   const owner = useCurrentOwner();
-  const row = useLiveQuery(async () => (owner ? getNote(noteId) : undefined), [noteId, owner]);
+  // A new note nothing has been typed into yet opens as an empty one, without asking the cloud for a copy.
+  const row = useLiveQuery(async () => (owner ? openNote(noteId) : undefined), [noteId, owner]);
   // Another owner's copy reads as missing, and nothing may write over it.
   const elsewhere = useLiveQuery(
     async () => row === null && !!(await getDB().notes.get(noteId)),

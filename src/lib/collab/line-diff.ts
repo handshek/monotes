@@ -4,9 +4,12 @@ export type DiffLine = { kind: "same" | "added" | "removed"; text: string };
 
 const MAX_CELLS = 2_000_000;
 
+// Empty text has no lines, rather than one blank line.
+const linesOf = (text: string) => (text === "" ? [] : text.split("\n"));
+
 export function lineDiff(before: string, after: string): DiffLine[] {
-  const a = before.split("\n");
-  const b = after.split("\n");
+  const a = linesOf(before);
+  const b = linesOf(after);
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length;
