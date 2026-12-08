@@ -44,7 +44,7 @@ const eslintConfig = [
       "no-restricted-syntax": [
         "error",
         {
-          selector: "Property[key.name='fontFamily'] > Literal[value!=/^(Commit Mono|inherit|var\\(--font-(mono|sans)\\))$/]",
+          selector: "Property[key.name='fontFamily'] > Literal[value!=/^(Commit Mono|inherit|var\\(--font-(mono|sans)\\))( !important)?$/]",
           message: 'Set fontFamily to "var(--font-mono)", or "Commit Mono" where CSS variables don\'t reach (next/og images).',
         },
       ],
