@@ -29,6 +29,9 @@ export async function createNote(page: Page) {
   if (!(await page.evaluate(() => localStorage.getItem("monotes-welcome-dismissed")))) {
     await expect(welcome).toBeVisible();
     await welcome.getByRole("button", { name: "Start writing", exact: true }).click();
+    // Until its exit animation ends, the dialog still traps Tab and then hands focus back to the note, which can
+    // undo a test's own focus moves.
+    await expect(welcome).toBeHidden();
   }
   await expect(editor(page)).toBeVisible();
   return new URL(page.url()).pathname.slice(1);

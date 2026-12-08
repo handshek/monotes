@@ -101,15 +101,21 @@ export default function NoteView({ noteId }: { noteId: string }) {
   }, [synced, cloudGone, cloudMoved, seenRevision, queue, noteId]);
 
   if (row === undefined) return null;
+  // The page's only heading: the note's name, as the tab and the lists give it, for anyone who moves by headings.
+  // Nothing shows: on screen the note's own first line is its title.
+  const heading = <h1 className="sr-only">{noteTitle(row?.content)}</h1>;
   if (row?.collab) {
     return (
-      <CollabNoteEditor
-        key={row.collab.epoch}
-        noteId={noteId}
-        epoch={row.collab.epoch}
-        lastEdited={row.updatedAt}
-        fallbackText={row.content}
-      />
+      <>
+        {heading}
+        <CollabNoteEditor
+          key={row.collab.epoch}
+          noteId={noteId}
+          epoch={row.collab.epoch}
+          lastEdited={row.updatedAt}
+          fallbackText={row.content}
+        />
+      </>
     );
   }
   if (row === null && !elsewhere && isAuthenticated && (info === undefined || needsCopy)) {
@@ -134,5 +140,10 @@ export default function NoteView({ noteId }: { noteId: string }) {
       </p>
     );
   }
-  return <NotesEditor key={owner} noteId={noteId} />;
+  return (
+    <>
+      {heading}
+      <NotesEditor key={owner} noteId={noteId} />
+    </>
+  );
 }

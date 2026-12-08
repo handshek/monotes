@@ -433,7 +433,9 @@ const NoteRow = memo(function NoteRow({
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`Options for ${noteTitle(content)}`}
-                className="md:opacity-0 md:group-hover/note:opacity-100 md:group-focus-within/note:opacity-100 md:data-popup-open:opacity-100"
+                // Hidden until the row is hovered or focused, but only where a pointer can hover: a tablet, or a
+                // phone turned sideways, gets the docked sidebar and would never see the button.
+                className="md:[@media(hover:hover)]:opacity-0 md:group-hover/note:opacity-100 md:group-focus-within/note:opacity-100 md:data-popup-open:opacity-100"
               />
             }
           >

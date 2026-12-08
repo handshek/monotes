@@ -97,7 +97,8 @@ export default function TrashPage() {
             <Empty>
               <EmptyHeader>
                 <EmptyIcon icon={TrashCan} />
-                <EmptyTitle>Trash is empty</EmptyTitle>
+                {/* Sodium sets an empty state's title as an h3; here it comes straight after the page's h1. */}
+                <EmptyTitle role="heading" aria-level={2}>Trash is empty</EmptyTitle>
                 <EmptyDescription>Notes you delete appear here for 30 days.</EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -119,7 +120,7 @@ export default function TrashPage() {
                           </span>
                         </div>
                       </div>
-                      <div className="flex shrink-0 gap-2">
+                      <div data-slot="trash-actions" className="flex shrink-0 gap-2">
                         <Button size="sm" variant="secondary" onClick={() => void restore(entry)}>
                           Restore
                         </Button>
