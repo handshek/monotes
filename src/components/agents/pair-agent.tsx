@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/sodium/ui/alert";
@@ -26,22 +25,17 @@ const AGENTS = [
 
 type AgentChoice = (typeof AGENTS)[number]["id"];
 
-// Zod otherwise probes for eval when it builds a schema, which the page's
-// Content-Security-Policy blocks and reports as a violation.
-z.config({ jitless: true });
-
 /*
  * The setup in progress for a note survives closing the dialog (or a
  * reload) in this tab only: the pairing id and the short-lived code needed
  * to show the message again. Nothing here is a lasting credential.
  */
-const storedSetup = z.object({
-  pairingId: z.string(),
-  code: z.string(),
-  expiresAt: z.number(),
-  title: z.string(),
-});
-type StoredSetup = Omit<z.infer<typeof storedSetup>, "pairingId"> & { pairingId: Id<"agentPairings"> };
+interface StoredSetup {
+  pairingId: Id<"agentPairings">;
+  code: string;
+  expiresAt: number;
+  title: string;
+}
 
 /* Shape check for an id this app stored itself; Convex checks it again on use. */
 function isPairingId(value: string): value is Id<"agentPairings"> {
@@ -55,10 +49,13 @@ function setupKey(noteId: string) {
 function readSetup(noteId: string): StoredSetup | null {
   try {
     const raw = sessionStorage.getItem(setupKey(noteId));
-    const parsed = raw ? storedSetup.safeParse(JSON.parse(raw)) : null;
-    if (!parsed?.success) return null;
-    const { pairingId, ...rest } = parsed.data;
-    return isPairingId(pairingId) ? { ...rest, pairingId } : null;
+    // A plain shape check, so the browser bundle doesn't carry a schema library for four fields.
+    const stored: unknown = raw ? JSON.parse(raw) : null;
+    if (!stored || typeof stored !== "object") return null;
+    const { pairingId, code, expiresAt, title } = stored as Record<string, unknown>;
+    if (typeof pairingId !== "string" || typeof code !== "string" || typeof title !== "string") return null;
+    if (typeof expiresAt !== "number" || !Number.isFinite(expiresAt)) return null;
+    return isPairingId(pairingId) ? { pairingId, code, expiresAt, title } : null;
   } catch {
     return null;
   }

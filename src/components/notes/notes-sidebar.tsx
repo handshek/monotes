@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import Image from "next/image";
 import {
   Sidebar,
@@ -58,7 +58,6 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useRouter, usePathname } from "next/navigation";
 import { api } from "../../../convex/_generated/api";
 import { useNoteSync } from "@/contexts/note-sync-context";
-import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
 import FeedbackLink from "./feedback-link";
 import { LegalLinks } from "@/components/legal/legal-links";
@@ -66,6 +65,11 @@ import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import { downloadNote } from "@/lib/note-export";
 import { notePlace, purgeLocalTrash, type NotePlace, type TrashTarget } from "@/lib/trash";
 import { useNoteTrash } from "@/hooks/useNoteTrash";
+import { useIdle } from "@/hooks/use-idle";
+import dynamic from "next/dynamic";
+
+// Search loads once the page is idle, or at once when opened, so a note is editable before its code arrives.
+const NotesSearchDialog = dynamic(() => import("./notes-search-dialog"), { ssr: false });
 
 const DELETE_EFFECT: Record<NotePlace, string> = {
   device: "It moves to Trash on this device, with any Kept text, and is erased 30 days later.",
@@ -94,6 +98,7 @@ export default function NotesSidebar() {
   const trash = useNoteTrash();
 
   const { notes = [] } = useNoteList();
+  const idle = useIdle();
 
   const handleSignOut = async () => {
     try {
@@ -185,7 +190,7 @@ export default function NotesSidebar() {
   };
 
   // A note only in the account lists just its opening lines, so the download reads the whole note from this device.
-  const download = async (entry: NoteListEntry) => {
+  const download = async (entry: RowNote) => {
     const note = await getNote(entry.id);
     if (!note) {
       toast(`Open “${noteTitle(entry.content)}” to download it. Only its first lines are on this device.`);
@@ -194,7 +199,7 @@ export default function NotesSidebar() {
     downloadNote(note.content);
   };
 
-  const askToDelete = async (entry: NoteListEntry) => {
+  const askToDelete = async (entry: RowNote) => {
     const note = await getNote(entry.id);
     setDeleteTarget({ id: entry.id, title: noteTitle(note?.content ?? entry.content), place: notePlace(note), here: !!note });
     setDeleteOpen(true);
@@ -221,6 +226,20 @@ export default function NotesSidebar() {
       router.push("/");
     }
   };
+
+  // The rows keep the same handlers from one change to the next, so typing in a note re-renders only its own row.
+  const latestRowActions = useRef({ click: handleNoteClick, download, askToDelete });
+  useEffect(() => {
+    latestRowActions.current = { click: handleNoteClick, download, askToDelete };
+  });
+  const rowActions = useMemo<NoteRowActions>(
+    () => ({
+      click: (event, id) => latestRowActions.current.click(event, id),
+      download: (note) => void latestRowActions.current.download(note),
+      remove: (note) => void latestRowActions.current.askToDelete(note),
+    }),
+    [],
+  );
 
   return (
     <>
@@ -279,51 +298,9 @@ export default function NotesSidebar() {
           )}
           {notes.length === 0 ? null : (
             <ItemGroup variant="plain" aria-label="Notes">
-              {notes.map((n) => {
-                const selected = currentNoteId === n.id;
-                return (
-                  <Item key={n.id} size="sm" selected={selected} className="group/note">
-                    <ItemTitle className="min-w-0 flex-1">
-                      <ItemLink
-                        href={`/${n.id}`}
-                        aria-current={selected ? "page" : undefined}
-                        onClick={(e) => handleNoteClick(e, n.id)}
-                      >
-                        <NoteRowLabel content={n.content} />
-                      </ItemLink>
-                    </ItemTitle>
-                    <ItemActions>
-                      <DropdownMenu modal={false}>
-                        <DropdownMenuTrigger
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Options for ${noteTitle(n.content)}`}
-                              className="md:opacity-0 md:group-hover/note:opacity-100 md:group-focus-within/note:opacity-100 md:data-popup-open:opacity-100"
-                            />
-                          }
-                        >
-                          <Icon icon={OverflowMenuHorizontal} />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent side="bottom" align="start">
-                          <DropdownMenuItem onClick={() => void download(n)}>
-                            <Icon icon={Download} />
-                            Download as Markdown
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onClick={() => void askToDelete(n)}
-                          >
-                            <Icon icon={TrashCan} />
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </ItemActions>
-                  </Item>
-                );
-              })}
+              {notes.map((n) => (
+                <NoteRow key={n.id} id={n.id} content={n.content} selected={currentNoteId === n.id} actions={rowActions} />
+              ))}
             </ItemGroup>
           )}
         </SidebarContent>
@@ -410,15 +387,76 @@ export default function NotesSidebar() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <NotesSearchDialog
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
-        onSelect={openNote}
-        findOpener={findSearchOpener}
-      />
+      {(idle || searchOpen) && (
+        <NotesSearchDialog
+          open={searchOpen}
+          onOpenChange={setSearchOpen}
+          onSelect={openNote}
+          findOpener={findSearchOpener}
+        />
+      )}
     </>
   );
 }
+
+type RowNote = Pick<NoteListEntry, "id" | "content">;
+
+interface NoteRowActions {
+  click: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
+  download: (note: RowNote) => void;
+  remove: (note: RowNote) => void;
+}
+
+/* One note in the list, with its options menu. Re-renders only when its own note changes. */
+const NoteRow = memo(function NoteRow({
+  id,
+  content,
+  selected,
+  actions,
+}: RowNote & { selected: boolean; actions: NoteRowActions }) {
+  return (
+    <Item size="sm" selected={selected} className="group/note">
+      <ItemTitle className="min-w-0 flex-1">
+        <ItemLink
+          href={`/${id}`}
+          aria-current={selected ? "page" : undefined}
+          onClick={(e) => actions.click(e, id)}
+        >
+          <NoteRowLabel content={content} />
+        </ItemLink>
+      </ItemTitle>
+      <ItemActions>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Options for ${noteTitle(content)}`}
+                className="md:opacity-0 md:group-hover/note:opacity-100 md:group-focus-within/note:opacity-100 md:data-popup-open:opacity-100"
+              />
+            }
+          >
+            <Icon icon={OverflowMenuHorizontal} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="bottom" align="start">
+            <DropdownMenuItem onClick={() => actions.download({ id, content })}>
+              <Icon icon={Download} />
+              Download as Markdown
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => actions.remove({ id, content })}
+            >
+              <Icon icon={TrashCan} />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </ItemActions>
+    </Item>
+  );
+});
 
 /** A note's title in ink, then the start of its text, muted, on the same line. */
 function NoteRowLabel({ content }: { content: string | undefined }) {
