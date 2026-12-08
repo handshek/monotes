@@ -64,7 +64,7 @@ Use a separate client for production, so that a change to development settings c
 ## Deploy on Vercel
 
 1. Import the repository at [vercel.com/new](https://vercel.com/new). Vercel detects Next.js and Bun.
-2. Set **Build Command** to:
+2. Leave **Build Command** alone: `vercel.json` sets it to `scripts/vercel-build.sh`, which runs:
 
 	```sh
 	npx convex deploy --cmd 'bun run build'
