@@ -42,7 +42,7 @@ import {
 } from "./lib/history";
 import { insertNote, patchNote } from "./lib/noteListing";
 import { reserveStorage, storageChange } from "./lib/usage";
-import { markDeleted, purgeSoon, UNDELETED } from "./deletion";
+import { inGraceWindow, markDeleted, purgeSoon, UNDELETED } from "./deletion";
 
 const isAgentClient = (clientId: string) => clientId.startsWith("agent:");
 
@@ -585,7 +585,11 @@ export const deleteCloudNote = mutation({
     const userId = await getSignedInUserId(ctx);
     if (userId === null) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, userId, noteId);
-    if (!note) return { status: "missing" as const };
+    // A note deleted earlier whose content is erased, or due to be, can't be
+    // restored from the account's Trash, so a device's copy may be its only one.
+    if (!note || (!onlyOrdinary && note.deletedAt && !inGraceWindow(note, Date.now()))) {
+      return { status: "missing" as const };
+    }
     if (onlyOrdinary && note.collab && !note.deletedAt) return { status: "connected" as const };
     if (onlyOrdinary) {
       // Stopping sync keeps the note on the device, so its cloud copy skips
