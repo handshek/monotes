@@ -30,16 +30,19 @@ async function readSessionDraft(page: Page, id: string) {
   ) as { content: string } | null, id);
 }
 
-test("an empty newly created note survives reload", async ({ page }, testInfo) => {
+test("an empty new note still opens after reload, and is saved once typed in", async ({ page }, testInfo) => {
   const id = await createNote(page);
   await expect(editor(page).locator(".cm-placeholder")).toBeVisible();
   await page.reload();
   await expect(editor(page).locator(".cm-placeholder")).toBeVisible();
   await capture(page, testInfo, "empty-note-after-reload");
-  await waitForStoredContent(page, id, "");
+  // Nothing is saved until the person types.
+  expect(await readStoredNote(page, id)).toBeNull();
+  await editor(page).fill("Typed after the reload.");
+  await waitForStoredContent(page, id, "Typed after the reload.");
   await page.goto("/");
   const savedNote = page.getByRole("region", { name: "Your Notes", exact: true })
-    .getByRole("link").filter({ hasText: "Untitled note" });
+    .getByRole("link").filter({ hasText: "Typed after the reload." });
   await expect(savedNote).toBeVisible();
   await expect(savedNote).toHaveAttribute("href", `/${id}`);
 });
