@@ -24,7 +24,8 @@ import RecoveryNotice from "./recovery-notice";
 import WelcomeDialog from "./welcome-dialog";
 import NotePreview from "./note-preview";
 import { useEditorSettings } from "@/contexts/editor-settings-context";
-import { useDistractionFree } from "@/contexts/distraction-free-context";
+import { useQuietChrome } from "@/contexts/quiet-chrome-context";
+import { editorInfo } from "@/lib/editor-info";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/sodium/ui/alert";
 import { Button, buttonVariants } from "@/components/sodium/ui/button";
 import { Document } from "@/components/sodium/icon";
@@ -40,7 +41,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
   const queue = useUploadQueue();
   const uploadStatus = useUploadStatus(id);
   const { settings } = useEditorSettings();
-  const { triggerDistraction } = useDistractionFree();
+  const { typed } = useQuietChrome();
   const viewRef = useRef<EditorView | null>(null);
   const [vimMode, setVimMode] = useState<VimMode>("normal");
 
@@ -105,6 +106,8 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
     if (settings.vimMode) {
       exts.push(...vimWithMode(setVimMode));
     }
+    // After Vim, whose pending keys it reports.
+    exts.push(editorInfo());
 
     return exts;
   }, [handleSave, settings.vimMode, settings.tabSize]);
@@ -156,6 +159,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
           prepareConnect={prepareConnect}
           preview={preview}
           vimMode={settings.vimMode ? vimMode : undefined}
+          saveFailed={Boolean(saveError)}
         />
         {saveError && (
           <Alert status="fail" className="mb-4">
@@ -174,7 +178,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
           value={note?.content ?? ""}
           onChange={(value) => {
             setMarkdown(value);
-            triggerDistraction();
+            typed();
           }}
           extensions={extensions}
           basicSetup={{

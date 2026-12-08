@@ -22,7 +22,8 @@ import NotePreview from "./note-preview";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/sodium/ui/alert";
 import { Button } from "@/components/sodium/ui/button";
 import { useEditorSettings } from "@/contexts/editor-settings-context";
-import { useDistractionFree } from "@/contexts/distraction-free-context";
+import { useQuietChrome } from "@/contexts/quiet-chrome-context";
+import { editorInfo } from "@/lib/editor-info";
 import { useNoteSync } from "@/contexts/note-sync-context";
 import { useVimCommands } from "@/hooks/useVimCommands";
 import { useNotePreview } from "@/hooks/useNotePreview";
@@ -66,6 +67,11 @@ type Phase =
   | { kind: "failed" }
   | { kind: "unavailable"; reason: "offline" | "signed_out" | "missing" };
 
+/* Vim when it is on, then the reporter that reads Vim's pending keys for the status line. */
+function vimExtensions(vimMode: boolean, onMode: (mode: VimMode) => void) {
+  return [...(vimMode ? vimWithMode(onMode) : []), editorInfo()];
+}
+
 function setupOptions(settings: ReturnType<typeof useEditorSettings>["settings"]) {
   return basicSetup({
     lineNumbers: settings.lineNumbers,
@@ -82,13 +88,13 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
   const router = useRouter();
   const transport = useMemo(() => convexTransport(convex), [convex]);
   const { settings } = useEditorSettings();
-  const { triggerDistraction } = useDistractionFree();
+  const { typed } = useQuietChrome();
   const { registerSync, unregisterSync } = useNoteSync();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const sessionRef = useRef<CollabSession | null>(null);
   const settingsRef = useRef(settings);
-  const distractionRef = useRef(triggerDistraction);
+  const typedRef = useRef(typed);
   const compartments = useRef({
     vim: new Compartment(),
     setup: new Compartment(),
@@ -134,7 +140,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
   // CodeMirror's handlers, made once per editor, read the latest settings and callbacks through these refs.
   useLayoutEffect(() => {
     settingsRef.current = settings;
-    distractionRef.current = triggerDistraction;
+    typedRef.current = typed;
     saveRef.current = handleSave;
   });
 
@@ -206,7 +212,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
         state: EditorState.create({
           doc: opened.doc,
           extensions: [
-            vimCompartment.of(current.vimMode ? vimWithMode(setVimMode) : []),
+            vimCompartment.of(vimExtensions(current.vimMode, setVimMode)),
             hint.of(placeholder(notePlaceholder(current.vimMode))),
             setup.of(setupOptions(current)),
             keymap.of([indentWithTab]),
@@ -224,7 +230,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
               session?.handleUpdate(update);
               if (update.docChanged && previewOpenRef.current) setPreviewText(update.state.doc.toString());
               if (update.docChanged && update.transactions.some((tr) => tr.isUserEvent("input") || tr.isUserEvent("delete"))) {
-                distractionRef.current();
+                typedRef.current();
               }
             }),
             EditorView.contentAttributes.of({ "aria-label": "Note text", "data-collab": "true" }),
@@ -268,7 +274,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
     const { vim: vimCompartment, setup, tabSize, placeholder: hint } = compartments.current;
     view.dispatch({
       effects: [
-        vimCompartment.reconfigure(settings.vimMode ? vimWithMode(setVimMode) : []),
+        vimCompartment.reconfigure(vimExtensions(settings.vimMode, setVimMode)),
         hint.reconfigure(placeholder(notePlaceholder(settings.vimMode))),
         setup.reconfigure(setupOptions(settings)),
         tabSize.reconfigure(EditorState.tabSize.of(settings.tabSize)),
@@ -330,6 +336,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
           connected={{ status, epoch, flushForRestore, stopLiveEditing }}
           preview={preview}
           vimMode={settings.vimMode ? vimMode : undefined}
+          saveFailed={Boolean(status?.storageError)}
         />
         {status?.storageError && (
           <Alert status="fail" className={alertClass}>
