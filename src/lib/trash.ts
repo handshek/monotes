@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import { getDB, type NoteContent, type TrashedNote } from "@/lib/local-db";
 import { forgetLocalNote, unsentAsKept } from "@/lib/collab/store";
+import { generateSlug } from "@/lib/ids";
 import { noteTitle } from "@/lib/note-summary";
 import type { UploadQueue } from "@/lib/upload-queue";
 
@@ -27,21 +28,52 @@ export const LOCAL_TRASH_GRACE_MS = 30 * DAY_MS;
  * per-note state goes, as with any deletion. False if there was no note.
  */
 export async function trashLocalNote(noteId: string, now = Date.now()) {
+  return trashCopy(noteId, now, false);
+}
+
+/*
+ * Let go of this device's copy of a note the account's Trash holds. The copy
+ * goes to this device's Trash too, as a Local only note, only when it holds
+ * text the account lacks: Kept text, text a tab hadn't sent to a connected
+ * note, or text not yet uploaded. Otherwise it is forgotten, so the note isn't
+ * listed in both Trashes. True if it went to this device's Trash.
+ */
+export async function trashCopyAlsoInAccount(noteId: string, now = Date.now()) {
+  return trashCopy(noteId, now, true);
+}
+
+async function trashCopy(noteId: string, now: number, alsoInAccount: boolean) {
   const db = getDB();
   return db.transaction("rw", [db.notes, db.collabClients, db.recoveries, db.pendingUploads, db.trash], async () => {
     const note = await db.notes.get(noteId);
-    if (!note) return false;
+    if (!note) {
+      if (alsoInAccount) await forgetLocalNote(noteId);
+      return false;
+    }
     const kept: TrashedNote["kept"] = (await db.recoveries.where("noteId").equals(noteId).toArray()).map((record) => {
       const copy = { ...record };
       delete copy.id;
       return copy;
     });
-    kept.push(...(await unsentAsKept(noteId, [note.content, ...kept.map((record) => record.text)], now)));
+    const known = kept.map((record) => record.text);
+    if (alsoInAccount) {
+      // The account holds only what reached it, which may not be this copy's own text.
+      kept.push(...(await unsentAsKept(noteId, known, now)));
+      const unsent = !!(await db.pendingUploads.get(noteId)) && !!note.content.trim() && !known.includes(note.content);
+      if (unsent) kept.push({ noteId, text: note.content, reason: "unsent", createdAt: now });
+      if (!kept.length) {
+        await forgetLocalNote(noteId);
+        return false;
+      }
+    } else {
+      kept.push(...(await unsentAsKept(noteId, [note.content, ...known], now)));
+    }
     const localOnly: NoteContent = { ...note, cloudStatus: "local" };
     delete localOnly.cloudRevision;
     delete localOnly.collab;
     delete localOnly.pulls;
-    await db.trash.put({ id: noteId, owner: note.owner, note: localOnly, kept, deletedAt: now, purgeAt: now + LOCAL_TRASH_GRACE_MS });
+    const entry: TrashedNote = { id: noteId, owner: note.owner, note: localOnly, kept, deletedAt: now, purgeAt: now + LOCAL_TRASH_GRACE_MS };
+    await db.trash.put(alsoInAccount ? { ...entry, alsoInAccount: true } : entry);
     await forgetLocalNote(noteId);
     return true;
   });
@@ -49,19 +81,41 @@ export async function trashLocalNote(noteId: string, now = Date.now()) {
 
 /*
  * Put a trashed note back, with its Kept text, as the Local only note it was.
- * False if it isn't in the Trash any more or its window has passed.
+ * This device's copy of a note the account also held comes back under an id
+ * of its own, so it never hides the account's note on this device. Null if
+ * it isn't in the Trash any more or its window has passed.
  */
-export async function restoreLocalNote(noteId: string, now = Date.now()) {
+export async function restoreLocalNote(noteId: string, now = Date.now()): Promise<{ id: string; keptText: boolean } | null> {
   const db = getDB();
   return db.transaction("rw", [db.notes, db.recoveries, db.trash], async () => {
     const entry = await db.trash.get(noteId);
-    if (!entry || entry.purgeAt <= now) return false;
-    if (!(await db.notes.get(noteId))) {
-      await db.notes.add(entry.note);
-      if (entry.kept.length) await db.recoveries.bulkAdd(entry.kept);
+    if (!entry || entry.purgeAt <= now) return null;
+    let id = noteId;
+    while (entry.alsoInAccount && (id === noteId || (await db.notes.get(id)))) id = generateSlug();
+    if (!(await db.notes.get(id))) {
+      await db.notes.add({ ...entry.note, id });
+      if (entry.kept.length) await db.recoveries.bulkAdd(entry.kept.map((record) => ({ ...record, noteId: id })));
     }
     await db.trash.delete(noteId);
-    return true;
+    return { id, keptText: entry.kept.length > 0 };
+  });
+}
+
+/*
+ * The account restored a note: the Kept text of this device's copy, waiting
+ * in this device's Trash, goes back with it, and shows once the note opens
+ * here. True if there was any.
+ */
+export async function returnKeptText(noteId: string) {
+  const db = getDB();
+  return db.transaction("rw", [db.recoveries, db.trash], async () => {
+    const entry = await db.trash.get(noteId);
+    if (!entry?.alsoInAccount) return false;
+    const present = new Set((await db.recoveries.where("noteId").equals(noteId).toArray()).map((record) => record.text));
+    const back = entry.kept.filter((record) => !present.has(record.text));
+    if (back.length) await db.recoveries.bulkAdd(back);
+    await db.trash.delete(noteId);
+    return entry.kept.length > 0;
   });
 }
 
@@ -102,6 +156,8 @@ export interface TrashEntry {
   place: NotePlace;
   deletedAt: number;
   purgeAt: number;
+  /* This device's copy, with text the account lacks, of a note the account's Trash also held. */
+  alsoInAccount?: true;
 }
 
 /*
@@ -116,6 +172,7 @@ export function trashEntries(owner: string, device: TrashedNote[], account: Acco
     place: "device",
     deletedAt: entry.deletedAt,
     purgeAt: entry.purgeAt,
+    ...(entry.alsoInAccount ? { alsoInAccount: true } : {}),
   }));
   const fromAccount: TrashEntry[] =
     account && account.account === owner
@@ -161,11 +218,19 @@ export interface TrashTarget {
 /*
  * Which Trash a note went to. A Synced or connected note goes to this
  * device's when its account copy was already gone, and nowhere when this
- * device held no copy either.
+ * device held no copy either. It goes to both when the account's Trash holds
+ * it and this device's copy holds Kept or unsent text the account lacks.
  */
-export type TrashedTo = "device" | "account" | "nowhere";
+export type TrashedTo = "device" | "account" | "both" | "nowhere";
 
-export type RestoreResult = { status: "restored"; connected: boolean } | { status: "signed_out" } | { status: "failed" };
+/*
+ * Where a restored note is now, and whether Kept text came back with it:
+ * its own, or that of this device's copy when the account restored the note.
+ */
+export type RestoreResult =
+  | { status: "restored"; id: string; connected: boolean; keptText: boolean }
+  | { status: "signed_out" }
+  | { status: "failed" };
 
 /*
  * Moves notes to the Trash they belong in, restores them and erases them.
@@ -194,8 +259,9 @@ export class NoteTrash {
   /*
    * Remove this device's copy of a connected note another device deleted.
    * The account says whether it still holds the note in its Trash: if so this
-   * device forgets its copy, and if the account's copy is already erased this
-   * device's copy, its Kept text and unsent text go to this device's Trash.
+   * device forgets its copy, unless the copy holds Kept or unsent text the
+   * account lacks. That copy, like one whose account copy is already erased,
+   * goes to this device's Trash with its Kept text and unsent text.
    */
   async removeDeletedCopy({ id, title }: Pick<TrashTarget, "id" | "title">): Promise<TrashedTo> {
     return this.leaveAccount(id, true, {
@@ -219,16 +285,16 @@ export class NoteTrash {
     // the note, only once it does, so nothing leaves this device before then.
     if (!this.isOnline()) throw new Error(reasons.offline);
     // Only an account that confirms it holds the note in its Trash lets this
-    // device forget its copy. One that holds no restorable copy (deleted and
-    // erased elsewhere, or never uploaded) leaves this device's copy as the
-    // only one, so it goes to this device's Trash instead.
+    // device forget its copy, and only when the copy holds no text the account
+    // lacks. One that holds no restorable copy (deleted and erased elsewhere,
+    // or never uploaded) leaves this device's copy as the only one, so it goes
+    // to this device's Trash instead.
     const result = await this.uploads
       .deleteFromCloud(id, async (): Promise<{ status: "signed_out" } | { status: TrashedTo }> => {
         const result = await this.account.remove(id);
         if (result.status === "signed_out") return result;
         if (result.status === "deleted") {
-          if (here) await forgetLocalNote(id);
-          return { status: "account" };
+          return { status: here && (await trashCopyAlsoInAccount(id)) ? "both" : "account" };
         }
         return { status: here && (await trashLocalNote(id)) ? "device" : "nowhere" };
       })
@@ -241,10 +307,13 @@ export class NoteTrash {
 
   async restore({ id, place }: Pick<TrashTarget, "id" | "place">): Promise<RestoreResult> {
     if (place === "device") {
-      return (await restoreLocalNote(id)) ? { status: "restored", connected: false } : { status: "failed" };
+      const restored = await restoreLocalNote(id);
+      return restored ? { status: "restored", connected: false, ...restored } : { status: "failed" };
     }
     const result = await this.account.restore(id).catch(() => null);
-    if (result?.status === "restored") return { status: "restored", connected: result.connected };
+    if (result?.status === "restored") {
+      return { status: "restored", id, connected: result.connected, keptText: await returnKeptText(id) };
+    }
     if (result?.status === "signed_out") return { status: "signed_out" };
     return { status: "failed" };
   }

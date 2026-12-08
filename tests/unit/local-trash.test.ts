@@ -29,7 +29,7 @@ describe("this device's Trash", () => {
     expect(await db.recoveries.count()).toBe(0);
     expect(await listLocalTrash(LOCAL_OWNER, 100)).toMatchObject([{ id: "a", deletedAt: 100, purgeAt: 100 + LOCAL_TRASH_GRACE_MS }]);
 
-    expect(await restoreLocalNote("a", 200)).toBe(true);
+    expect(await restoreLocalNote("a", 200)).toEqual({ id: "a", keptText: true });
     expect(await db.notes.get("a")).toEqual(note("a"));
     expect(await db.recoveries.where("noteId").equals("a").toArray()).toMatchObject([{ text: "kept" }]);
     expect(await listLocalTrash(LOCAL_OWNER, 200)).toEqual([]);
@@ -52,7 +52,7 @@ describe("this device's Trash", () => {
     await trashLocalNote("new", LOCAL_TRASH_GRACE_MS);
     const later = LOCAL_TRASH_GRACE_MS + 1;
     expect(await listLocalTrash(LOCAL_OWNER, later)).toMatchObject([{ id: "new" }]);
-    expect(await restoreLocalNote("old", later)).toBe(false);
+    expect(await restoreLocalNote("old", later)).toBeNull();
 
     await purgeLocalTrash(later);
     expect(await db.trash.toCollection().primaryKeys()).toEqual(["new"]);

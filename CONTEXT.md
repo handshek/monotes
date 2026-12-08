@@ -38,7 +38,7 @@ Text Monotes set aside on this device instead of merging or discarding it, for t
 _Avoid_: Recovery, recovery copy
 
 **Trash**:
-Where a deleted note waits 30 days before Monotes erases it. A Local only note waits in its device's Trash; a Synced or connected note waits in the account's.
+Where a deleted note waits 30 days before Monotes erases it. A Local only note waits in its device's Trash; a Synced or connected note waits in the account's. If a device's copy of that note holds Kept text the account lacks, the copy waits in that device's Trash too, as Local only.
 _Avoid_: Bin, recycle bin, archive
 
 **Tombstone**:

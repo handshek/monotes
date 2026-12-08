@@ -22,6 +22,7 @@ export function useTrashedToast(trash: NoteTrash) {
         toast(`“${title}” was already deleted from your account.`, { id: `note-deleted-${id}` });
         return;
       }
+      // A note in both Trashes comes back from the account's, which brings this device's Kept text with it.
       const from: TrashTarget = { ...target, place: trashedTo === "device" ? "device" : target.place };
       const undo = async () => {
         const { status } = await trash.restore(from);
@@ -33,7 +34,9 @@ export function useTrashedToast(trash: NoteTrash) {
       toast(
         orphaned
           ? `Moved “${title}” to this device’s Trash. Its copy in your account was already deleted.`
-          : `Moved “${title}” to Trash.`,
+          : trashedTo === "both"
+            ? `Moved “${title}” to Trash. This device’s copy is there too, with its Kept text.`
+            : `Moved “${title}” to Trash.`,
         { id: `note-deleted-${id}`, action: { label: "Undo", onClick: () => void undo() } },
       );
     },
