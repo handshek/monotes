@@ -124,6 +124,8 @@ function Sidebar({className, children, ...props}: React.ComponentProps<'div'>) {
     <div
       data-slot="sidebar-container"
       data-sidebar="sidebar"
+      role="complementary"
+      aria-label="Sidebar"
       inert={collapsed || undefined}
       className={cn(
         'fixed inset-y-0 start-0 z-(--z-raised) flex h-dvh w-64 flex-col border-e border-line bg-panel',

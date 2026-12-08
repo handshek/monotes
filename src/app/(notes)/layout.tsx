@@ -25,8 +25,18 @@ export default function NotesLayout({
         <NoteSyncProvider>
           <LocalNotesOfferProvider>
             <SidebarProvider>
+              {/* The sidebar comes first and holds two stops per note, so the first Tab offers a way past it.
+                  It shows only while it has keyboard focus. */}
+              <a
+                href="#content"
+                className="sr-only type-label text-text-1 focus-visible:not-sr-only focus-visible:fixed focus-visible:start-2 focus-visible:top-2 focus-visible:z-(--z-overlay) focus-visible:border focus-visible:border-line focus-visible:bg-panel focus-visible:px-3 focus-visible:py-2 focus-visible:focus-ring"
+              >
+                Skip to content
+              </a>
               <NotesSidebar />
-              <SidebarInset>{children}</SidebarInset>
+              <SidebarInset id="content" tabIndex={-1}>
+                {children}
+              </SidebarInset>
             </SidebarProvider>
           </LocalNotesOfferProvider>
         </NoteSyncProvider>
