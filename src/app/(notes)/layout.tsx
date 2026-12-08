@@ -5,7 +5,7 @@ import { SidebarProvider, SidebarInset } from "@/components/sidebar";
 import { NoteSyncProvider } from "@/contexts/note-sync-context";
 import { UploadQueueProvider } from "@/contexts/upload-queue-context";
 import { LocalNotesOfferProvider } from "@/components/notes/local-notes-offer";
-import { DistractionFreeProvider } from "@/contexts/distraction-free-context";
+import { QuietChromeProvider } from "@/contexts/quiet-chrome-context";
 import { markReturningVisitor } from "@/lib/returning-visitor";
 import { useEffect } from "react";
 
@@ -20,7 +20,7 @@ export default function NotesLayout({
   }, []);
 
   return (
-    <DistractionFreeProvider>
+    <QuietChromeProvider>
       <UploadQueueProvider>
         <NoteSyncProvider>
           <LocalNotesOfferProvider>
@@ -31,6 +31,6 @@ export default function NotesLayout({
           </LocalNotesOfferProvider>
         </NoteSyncProvider>
       </UploadQueueProvider>
-    </DistractionFreeProvider>
+    </QuietChromeProvider>
   );
 }

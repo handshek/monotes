@@ -10,14 +10,13 @@ import { createNewNote } from "@/lib/local-notes";
 import { generateSlug } from "@/lib/ids";
 import { useSidebar } from "@/components/sidebar";
 import SettingsTrigger from "@/components/settings/settings-trigger";
-import { useDistractionFree } from "@/contexts/distraction-free-context";
-import { useEffect } from "react";
+import { useQuietChrome } from "@/contexts/quiet-chrome-context";
 import { cn } from "@/lib/sodium/utils";
 
 export default function Navbar() {
   const router = useRouter();
   const { toggleSidebar, isMobile, open } = useSidebar();
-  const { isDistracted, resetDistraction } = useDistractionFree();
+  const { quiet, reveal } = useQuietChrome();
 
   const onCreateNew = async () => {
     try {
@@ -29,33 +28,17 @@ export default function Navbar() {
     }
   };
 
-  // The navbar fades while someone types. It comes back on anything that isn't typing: the pointer moving, a touch,
-  // or Tab and Escape, the keys that leave the text. Capture sees Escape even when Vim keeps it.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Tab" || event.key === "Escape") resetDistraction();
-    };
-    const options = { capture: true, passive: true };
-    document.addEventListener("mousemove", resetDistraction, options);
-    document.addEventListener("touchstart", resetDistraction, options);
-    document.addEventListener("keydown", onKeyDown, options);
-    return () => {
-      document.removeEventListener("mousemove", resetDistraction, options);
-      document.removeEventListener("touchstart", resetDistraction, options);
-      document.removeEventListener("keydown", onKeyDown, options);
-    };
-  }, [resetDistraction]);
-
   return (
     <nav
-      onFocus={resetDistraction}
+      // Fades while someone types (see QuietChromeProvider); focus from anywhere brings it back.
+      onFocus={reveal}
       className={cn(
         // Opaque, so a long note scrolls under the bar instead of showing through its buttons. Beside the open
         // desktop sidebar it starts where the sidebar ends.
         "fixed end-0 top-0 z-(--z-raised) flex items-center justify-between bg-page p-2",
         "transition-[opacity,inset-inline-start] duration-(--dur-overlay) ease-out",
         !isMobile && open ? "start-64" : "start-0",
-        isDistracted ? "opacity-15" : "opacity-100",
+        quiet ? "opacity-15" : "opacity-100",
       )}
     >
       {/* The open desktop sidebar carries its own toggle. */}
