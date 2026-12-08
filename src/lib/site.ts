@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 export const SITE_NAME = "Monotes";
-export const SITE_PROMISE = "The Vim notepad your coding agent can edit while you type.";
+export const SITE_PROMISE = "A note taker that feels like a text editor.";
 export const SITE_DESCRIPTION =
-  "Keep plans in Markdown on your device. Connect one note to Claude Code, Codex or Cursor with a one-time code, and its edits land live in the note, labelled and reversible.";
+  "Fast, quiet and keyboard-first. It opens on a blank page, saves every keystroke and works offline. Vim is there if you want it, and out of the way if you don't.";
 
 /*
  * Sodium's page, ink, rule and slab colours (src/components/sodium/tokens.css),

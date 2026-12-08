@@ -1,247 +1,330 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Frame, FrameHeader, FrameTitle, FrameValue } from "@/components/sodium/ui/frame";
-import { DataList, DataListItem, DataListLabel, DataListValue } from "@/components/sodium/ui/data-list";
 import ThemeToggeler from "@/components/theme-toggeler";
-import { DemoVideo } from "./demo-video";
+import { CONTACT_EMAIL } from "@/config/site";
+import { SITE_DESCRIPTION as SUMMARY, SITE_PROMISE as PROMISE } from "@/lib/site";
+import { cn } from "@/lib/sodium/utils";
+import { Band, Column, Junction } from "./band";
 import { LinkButton } from "./link-button";
 import { ReturningCheck } from "./returning-check";
-import { SITE_DESCRIPTION as SUMMARY, SITE_PROMISE as PROMISE } from "@/lib/site";
-
-// Replace with the real feedback address before launch.
-const FEEDBACK_CONTACT = "[contact email]";
 
 // The root layout's title and description already describe this page; it is the landing page at `/`.
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
-const steps = [
+const facts = ["No sign-up", "Saves every keystroke", "Works offline", "Vim optional"];
+
+type Cell = { title: string; body: string };
+
+const reasons: Cell[] = [
   {
-    title: "Allow agents on a note",
-    body: "Sign in, open the note and choose Agent access. Monotes stores that one note in your account and switches it to live editing. Your other notes stay where they are.",
+    title: "Ideas shouldn't die in a scratch file.",
+    body: "Quick thoughts end up in untitled tabs, sticky notes and files you never find again. Monotes keeps them in one place, and ⌘K finds any of them.",
   },
   {
-    title: "Paste the setup message into your agent",
-    body: "Pick Claude Code, Codex or Cursor and whether it can read or edit. Monotes writes a message with a code that works once, for 10 minutes. Your agent uses it to save its own access file, then reads the note. Nothing to install or restart.",
+    title: "Your hands already know how to edit.",
+    body: "If you live in a code editor, Vim motions and an even monospace page just work. If you don't, it's a clean page that types like any other.",
   },
   {
-    title: "Keep typing while its edits land",
-    body: "Its edits appear in your editor, highlighted under its name. Changes lists every agent edit and saved version, and you can restore any of them.",
+    title: "Small on purpose.",
+    body: "Built by one developer for daily use. It tells you exactly what it stores, keeps your words safe, and lets you take everything with you.",
   },
 ];
 
-const merges = [
+const features: Cell[] = [
   {
-    agent: "Changes text you haven't touched since it read the note",
-    result: "Merges with your typing",
+    title: "Type the way you like.",
+    body: "Vim for keyboard people, switched off in one click for everyone else.",
   },
   {
-    agent: "Changes text you edited after it read the note",
-    result: "Refused; the agent reads the note again",
-  },
-];
-
-const faqs: { question: string; answer: ReactNode }[] = [
-  {
-    question: "Why not a PLAN.md in my repo?",
-    answer:
-      "A file works when you and the agent take turns. In Monotes you keep typing in the same note while the agent edits it. Edits that don't touch your changes merge, and each one is labelled and saved as a version you can restore. The note isn't tied to one repo or branch either, so an agent you've given access can open it from any project. If taking turns in a file suits you, keep the file.",
+    title: "Never press save.",
+    body: "Every keystroke is saved in your browser, even with no connection.",
   },
   {
-    question: "Is it encrypted?",
-    answer:
-      "Not end to end. Local only notes never leave your device; they live in this browser's storage. Synced notes and notes you allow agents on are stored on Monotes's Convex backend, where they are not end-to-end encrypted.",
+    title: "Find anything.",
+    body: "⌘K searches every note by title and text.",
   },
   {
-    question: "Which agents work?",
-    answer:
-      "Coding agents that follow written instructions and make web requests from a terminal, such as Claude Code, Codex (desktop or CLI) and Cursor. Ordinary chat apps don't. Monotes doesn't run, sign in to or message your agent; you keep giving it instructions in its own window.",
+    title: "Never lose words.",
+    body: "Deleted notes wait 30 days in Trash. If two edits clash, both versions are kept for you to choose.",
   },
   {
-    question: "Do I need an account?",
-    answer:
-      "Not to write. Notes save in this browser with no sign-up. Sign in with Google to sync a note across devices or to let an agent work on it.",
+    title: "On all your computers.",
+    body: "Sign in and sync only the notes you choose. The rest stay on this device.",
   },
   {
-    question: "Do I have to use Vim?",
-    answer:
-      "No. Vim keys are on by default with a keyboard; turn them off in Settings under Editor. Touch devices use ordinary text input.",
+    title: "Take it with you.",
+    body: "Download a note as Markdown, or everything as a ZIP. Share links are coming soon.",
   },
 ];
 
-const limits = [
-  { label: "Synced or connected note length", value: "200,000 characters" },
-  { label: "Cloud storage", value: "1,000 notes and 10 million characters per account" },
-  { label: "Agent key requests", value: "120 a minute" },
-  { label: "Connected agents", value: "20 per account" },
-  { label: "Setup codes", value: "5 waiting, 30 an hour" },
-  { label: "Edit history", value: "Kept in full for 30 days; older saved versions thinned to one a day, removed after a year" },
-  { label: "Offline", value: "Edit offline once loaded; starting offline isn't supported" },
-  { label: "Local only notes", value: "Clearing this site's data deletes them" },
+const faqs: Cell[] = [
+  {
+    title: "I'm not a developer. Is this for me?",
+    body: "Yes. Turn Vim off and it's a fast, clean notepad. The editor feel is just fewer buttons and nothing in your way.",
+  },
+  {
+    title: "What's Vim, and do I need it?",
+    body: "Vim is a set of keyboard shortcuts programmers use to edit text quickly. It's on by default on computers and off on phones. You never need it.",
+  },
+  {
+    title: "Do I need an account?",
+    body: "No. Open the page and type. Sign in only if you want a note on more than one computer.",
+  },
+  {
+    title: "What if I clear my browser data?",
+    body: "Notes kept only in this browser are deleted with it. Sync the ones that matter, or download everything as a ZIP first.",
+  },
+  {
+    title: "Does it work without internet?",
+    body: "Yes. It opens, saves and searches offline, and syncs when you're back online.",
+  },
+  {
+    title: "Can I get my notes out?",
+    body: "Any time: one note as Markdown, or all of them as a ZIP.",
+  },
 ];
 
-function StartLink() {
+const SHOT_ALT =
+  "The Monotes editor: a note titled Ideas with a short list, from fixing the bike at the weekend to caching search results per device.";
+
+function OpenLink() {
   return (
     <LinkButton href="/new" size="lg">
-      Start a note (no sign-up)
+      Open a blank note <span aria-hidden="true">→</span>
     </LinkButton>
   );
 }
 
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function NavLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="flex scroll-mt-4 flex-col gap-6 border-t border-line py-12 md:py-16">
-      <h2 id={`${id}-title`} className="type-heading">
-        {title}
-      </h2>
+    <Link href={href} className="hidden px-3 type-label-sm text-text-2 hover:text-text-1 md:inline">
       {children}
-    </section>
+    </Link>
+  );
+}
+
+/*
+ * The page has two kinds of line. Solid faint ones are the sheet itself: the
+ * rails and each band's rule. Dashed ones divide what is inside a band.
+ */
+const dashed = "border-dashed border-line";
+
+/*
+ * Cells divided by dashed rules. Every cell draws its right and bottom edge one
+ * pixel outside its track, so neighbours share a line and the grid's own right
+ * and bottom edges are clipped away.
+ */
+function CellGrid({ cells, className, large }: { cells: Cell[]; className: string; large?: boolean }) {
+  return (
+    <ul className={cn("grid overflow-hidden border-t", dashed, className)}>
+      {cells.map((cell) => (
+        <li key={cell.title} className={cn("-me-px -mb-px flex flex-col gap-2 border-e border-b p-6 md:p-8", dashed)}>
+          <h3 className={large ? "type-heading text-balance" : "type-heading-sm"}>{cell.title}</h3>
+          <p className="type-body-sm text-text-2">{cell.body}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function BandTitle({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <h2 id={id} className="p-6 type-title text-balance md:px-8 md:py-10">
+      {children}
+    </h2>
+  );
+}
+
+const themes = [
+  { name: "light", only: "theme-light-only" },
+  { name: "dark", only: "theme-dark-only" },
+];
+
+/* One screenshot of the editor per theme; globals.css shows the one that matches. */
+function Shot({ name, width, height }: { name: string; width: number; height: number }) {
+  return (
+    <>
+      {themes.map((theme) => (
+        <Image
+          key={theme.name}
+          src={`/landing/${name}-${theme.name}.webp`}
+          alt={SHOT_ALT}
+          width={width}
+          height={height}
+          unoptimized
+          className={cn("h-auto w-full", theme.only)}
+        />
+      ))}
+    </>
   );
 }
 
 export default function LandingPage() {
   return (
-    <div className="min-h-dvh bg-page text-text-1">
+    <div className="min-h-dvh overflow-x-clip bg-page text-text-1">
       <ReturningCheck />
-      <header className="border-b border-line">
-        <div className="mx-auto flex w-full max-w-240 items-center justify-between gap-2 px-4 py-2 md:px-8">
+      <header className="px-3 md:px-6">
+        <Column className="flex h-14 items-center justify-between gap-2 px-4 md:px-6">
           <Link href="/" className="type-code text-text-1">
-            Monotes
+            monotes<span aria-hidden="true">█</span>
           </Link>
-          <div className="flex items-center gap-1">
+          <nav aria-label="Landing page" className="flex items-center gap-1">
+            <NavLink href="#why">Why</NavLink>
+            <NavLink href="#features">Features</NavLink>
+            <NavLink href="#questions">Questions</NavLink>
             <LinkButton href="/signin" variant="ghost">
               Sign in
             </LinkButton>
             <ThemeToggeler />
-          </div>
-        </div>
+          </nav>
+        </Column>
       </header>
 
-      <main className="mx-auto w-full max-w-240 px-4 md:px-8">
-        <section aria-labelledby="hero-title" className="flex flex-col gap-6 py-12 md:py-20">
-          <h1 id="hero-title" className="max-w-measure type-title md:type-display">
-            {PROMISE}
-          </h1>
-          <p className="max-w-measure type-body text-text-2">{SUMMARY}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <StartLink />
-            <LinkButton href="#demo" variant="secondary" size="lg">
-              See an agent edit live
-            </LinkButton>
+      <main>
+        <Band index="01" aria-labelledby="hero-title">
+          <div className="flex flex-col items-center gap-6 px-6 py-14 text-center md:px-10 md:py-24">
+            <h1 id="hero-title" className="type-title text-balance md:type-display">
+              {PROMISE}
+            </h1>
+            <p className="max-w-measure type-body text-pretty text-text-2">{SUMMARY}</p>
+            <div className="flex flex-col items-center gap-3">
+              <OpenLink />
+              <p className="type-caption text-text-3">No sign-up. Your notes stay in this browser.</p>
+            </div>
           </div>
-          <p className="max-w-measure type-caption text-text-2">
-            Free during the beta. Writing needs no account; syncing and agent access need a Google sign-in.
-          </p>
-        </section>
+        </Band>
 
-        <Section id="demo" title="See an agent edit live">
-          <Frame>
-            <FrameHeader>
-              <FrameTitle aria-level={3} className="type-code">
-                Release plan
-              </FrameTitle>
-              <FrameValue meta>Recorded from the test suite</FrameValue>
-            </FrameHeader>
-            <DemoVideo />
-          </Frame>
-          <p className="max-w-measure type-body-sm text-text-2">
-            A person types in Vim at the end of the note while Claude Code replaces the Testing section. The edit merges
-            with the typing and is highlighted under the agent&apos;s name. Playwright recorded this from the app&apos;s
-            collaboration test against a local backend, with the agent played by requests to the agent API.
-          </p>
-        </Section>
-
-        <Section id="problem" title="Your plan and your agent drift apart">
-          <div className="flex max-w-measure flex-col gap-4 type-body text-text-2">
-            <p>
-              You write a plan, hand it to a coding agent, and the work moves on without it. A plan pasted into chat is
-              out of date the moment either of you changes it.
-            </p>
-            <p>
-              Point the agent at a file instead and you take turns. Whoever saves last can overwrite the other, and
-              nothing tells you which lines the agent changed.
-            </p>
+        <Band aria-label="The editor">
+          <div className="bg-panel p-3 md:p-10">
+            <div className="border border-dashed border-mark bg-page">
+              <div className="sm:hidden">
+                <Shot name="editor-phone" width={1120} height={760} />
+              </div>
+              <div className="hidden sm:block">
+                <Shot name="editor" width={2240} height={1280} />
+              </div>
+            </div>
           </div>
-        </Section>
-
-        <Section id="how-it-works" title="How it works">
-          <ol className="frame grid md:grid-cols-3">
-            {steps.map((step, index) => (
-              <li
-                key={step.title}
-                className="flex gap-3 p-inset not-first:border-t not-first:border-line md:not-first:border-t-0 md:not-first:border-s"
-              >
-                <span aria-hidden="true" className="type-code text-text-2">
-                  {index + 1}
-                </span>
-                <div className="flex min-w-0 flex-col gap-2">
-                  <h3 className="type-heading-sm">{step.title}</h3>
-                  <p className="type-body-sm text-text-2">{step.body}</p>
-                </div>
+          <ul className={cn("grid grid-cols-2 overflow-hidden border-t md:grid-cols-4", dashed)}>
+            {facts.map((fact) => (
+              <li key={fact} className={cn("-me-px -mb-px border-e border-b px-4 py-4 text-center type-label-sm text-text-2", dashed)}>
+                {fact}
               </li>
             ))}
-          </ol>
-          <Frame aria-labelledby="merge-title">
-            <FrameHeader>
-              <FrameTitle id="merge-title" aria-level={3}>How an agent edit meets your typing</FrameTitle>
-            </FrameHeader>
-            <dl className="grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              {merges.map((merge) => (
-                <div
-                  key={merge.agent}
-                  className="col-span-full grid gap-1 p-inset not-first:border-t not-first:border-line md:grid-cols-subgrid md:gap-6"
-                >
-                  <dt className="type-body-sm text-text-1">{merge.agent}</dt>
-                  <dd className="type-body-sm text-text-2">{merge.result}</dd>
-                </div>
-              ))}
-            </dl>
-          </Frame>
-        </Section>
+          </ul>
+        </Band>
 
-        <Section id="questions" title="Questions">
-          <div className="flex flex-col">
-            {faqs.map((faq) => (
-              <div key={faq.question} className="flex flex-col gap-2 border-t border-line-faint py-5 first:border-t-0 first:pt-0">
-                <h3 className="type-heading-sm">{faq.question}</h3>
-                <p className="max-w-measure type-body text-text-2">{faq.answer}</p>
-              </div>
-            ))}
-          </div>
-        </Section>
+        <Band index="02" id="why" aria-labelledby="why-title" className="scroll-mt-4">
+          <BandTitle id="why-title">Why it exists</BandTitle>
+          <CellGrid cells={reasons} className="md:grid-cols-3" large />
+        </Band>
 
-        <Section id="beta" title="Free while in beta">
-          <p className="max-w-measure type-body text-text-2">
-            Monotes costs nothing during the beta. These limits apply today.
-          </p>
-          <DataList variant="framed" aria-label="Beta limits">
-            {limits.map((limit) => (
-              <DataListItem key={limit.label}>
-                <DataListLabel>{limit.label}</DataListLabel>
-                <DataListValue prose>{limit.value}</DataListValue>
-              </DataListItem>
-            ))}
-          </DataList>
-          <div>
-            <StartLink />
+        <Band index="03" id="features" aria-labelledby="features-title" className="scroll-mt-4">
+          <BandTitle id="features-title">Features</BandTitle>
+          <CellGrid cells={features} className="sm:grid-cols-2 lg:grid-cols-3" />
+        </Band>
+
+        <Band index="04" aria-labelledby="developers-title" inner="bg-panel">
+          <p className={cn("border-b px-6 py-3 type-label-sm text-text-3 md:px-8", dashed)}>For developers</p>
+          <div className="grid gap-6 p-6 md:grid-cols-2 md:gap-8 md:px-8 md:py-10">
+            <h2 id="developers-title" className="type-title text-balance">
+              Works with coding agents too.
+            </h2>
+            <div className="flex flex-col items-start gap-5">
+              <p className="max-w-measure type-body text-text-2">
+                Connect a note to Claude Code, Codex or Grok Build. Their edits show up live, labelled with their name,
+                and you can undo any of them.
+              </p>
+              <LinkButton href="/agents" variant="secondary">
+                Agent docs <span aria-hidden="true">→</span>
+              </LinkButton>
+            </div>
           </div>
-        </Section>
+        </Band>
+
+        <Band index="05" id="questions" aria-labelledby="questions-title" className="scroll-mt-4">
+          <BandTitle id="questions-title">Questions</BandTitle>
+          <CellGrid cells={faqs} className="md:grid-cols-2" />
+        </Band>
+
+        <Band index="06" aria-labelledby="start-title">
+          <div className="flex flex-col items-center gap-6 px-6 py-14 text-center md:px-10 md:py-24">
+            <div className="flex flex-col gap-3">
+              <h2 id="start-title" className="type-title text-balance">
+                It&apos;s one tab. Keep it open.
+              </h2>
+              <p className="type-body text-text-2">The next idea will need somewhere to land.</p>
+            </div>
+            <OpenLink />
+          </div>
+        </Band>
       </main>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex w-full max-w-240 flex-wrap items-center gap-x-6 gap-y-2 px-4 py-6 type-caption text-text-2 md:px-8">
-          <span className="text-text-1">Monotes</span>
-          <Link href="/privacy" className="underline underline-offset-4">
-            Privacy
-          </Link>
-          <Link href="/terms" className="underline underline-offset-4">
-            Terms
-          </Link>
-          <span>Feedback: {FEEDBACK_CONTACT}</span>
-        </div>
+      <footer className="border-y border-line-faint px-3 md:px-6">
+        <Column>
+          <Junction />
+          <Junction edge="bottom" />
+          <div className="grid overflow-hidden sm:grid-cols-3">
+            <div className={cn("-me-px -mb-px flex flex-col gap-3 border-e border-b p-6 md:p-8", dashed)}>
+              <span className="type-code text-text-1">
+                monotes<span aria-hidden="true">█</span>
+              </span>
+              <p className="type-caption text-text-2">{PROMISE}</p>
+            </div>
+            <FooterColumn title="Product">
+              <FooterLink href="/new">Open a blank note</FooterLink>
+              <FooterLink href="/signin">Sign in</FooterLink>
+              <FooterLink href="#features">Features</FooterLink>
+            </FooterColumn>
+            <FooterColumn title="More">
+              <FooterLink href="#why">Why it exists</FooterLink>
+              <FooterLink href="#questions">Questions</FooterLink>
+              <FooterLink href="/agents">Agent docs</FooterLink>
+            </FooterColumn>
+          </div>
+          <div className={cn("flex flex-col gap-2 border-t p-6 type-caption text-text-2 md:px-8", dashed)}>
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Link href="/privacy" className="text-text-1 underline underline-offset-4">
+                Privacy
+              </Link>
+              <span aria-hidden="true" className="text-text-3">
+                |
+              </span>
+              <Link href="/terms" className="text-text-1 underline underline-offset-4">
+                Terms
+              </Link>
+              <span aria-hidden="true" className="text-text-3">
+                |
+              </span>
+              <span>Feedback: {CONTACT_EMAIL}</span>
+            </p>
+            <p className="text-text-3">© 2026 Monotes</p>
+          </div>
+        </Column>
       </footer>
     </div>
+  );
+}
+
+function FooterColumn({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className={cn("-me-px -mb-px flex flex-col gap-4 border-e border-b p-6 md:p-8", dashed)}>
+      <h2 className="w-fit type-label-sm text-text-1 underline underline-offset-4">{title}</h2>
+      <ul className="flex flex-col gap-2">{children}</ul>
+    </div>
+  );
+}
+
+function FooterLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <li>
+      <Link href={href} className="type-body-sm text-text-2 hover:text-text-1">
+        {children}
+      </Link>
+    </li>
   );
 }

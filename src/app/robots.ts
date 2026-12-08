@@ -9,7 +9,7 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
-      allow: ["/$", "/about", "/agents", "/privacy", "/terms", "/_next/", "/fonts/", "/demo/", "/opengraph-image", "/icon", "/apple-icon"],
+      allow: ["/$", "/about", "/agents", "/privacy", "/terms", "/_next/", "/fonts/", "/landing/", "/opengraph-image", "/icon", "/apple-icon"],
       disallow: ["/"],
     },
     sitemap: new URL("/sitemap.xml", siteUrl()).href,

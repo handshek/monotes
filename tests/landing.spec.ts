@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { editor, markReturning } from "./notes-helpers";
 
-const promise = "The Vim notepad your coding agent can edit while you type.";
+const promise = "A note taker that feels like a text editor.";
 
 test("a first visit to / shows the landing page, and the note list once a note exists", async ({ page }) => {
   const response = await page.goto("/");
@@ -10,7 +10,7 @@ test("a first visit to / shows the landing page, and the note list once a note e
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(promise);
   await expect(page).toHaveURL(/\/$/);
 
-  await page.getByRole("link", { name: "Start a note (no sign-up)", exact: true }).first().click();
+  await page.getByRole("link", { name: "Open a blank note", exact: true }).first().click();
   await expect(page).toHaveURL(/\/[0-9A-Za-z]{10}$/);
   const welcome = page.getByRole("dialog", { name: "Welcome to Monotes" });
   await expect(welcome).toBeVisible();
@@ -38,15 +38,35 @@ test("notes stored before the returning cookie existed bring the list back", asy
   await expect(page.getByRole("button", { name: "Create new note", exact: true })).toBeVisible();
 });
 
-test("the demo and the footer links point at real paths", async ({ page, request }) => {
+test("the header and footer links point at real sections and paths", async ({ page, isMobile }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "See an agent edit live", exact: true }).click();
-  await expect(page).toHaveURL(/#demo$/);
-  const video = page.locator("#demo video");
-  await expect(video).toHaveAttribute("poster", "/demo/agent-edit-demo-poster.jpg");
-  for (const path of ["/demo/agent-edit-demo.mp4", "/demo/agent-edit-demo-poster.jpg"]) {
-    expect((await request.get(path)).status()).toBe(200);
+  const nav = page.getByRole("navigation", { name: "Landing page" });
+  // A phone's header has no room for the section links, so there they are only in the footer.
+  const links = isMobile ? page.getByRole("contentinfo") : nav;
+  for (const [name, id] of [
+    [isMobile ? "Why it exists" : "Why", "why"],
+    ["Features", "features"],
+    ["Questions", "questions"],
+  ]) {
+    await links.getByRole("link", { name, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`#${id}$`));
+    await expect(page.locator(`#${id}`).getByRole("heading", { level: 2 })).toBeInViewport();
   }
+  await expect(nav.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute("href", "/signin");
+  await expect(page.getByRole("link", { name: "Agent docs", exact: true }).first()).toHaveAttribute("href", "/agents");
   await expect(page.getByRole("contentinfo").getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
   await expect(page.getByRole("contentinfo").getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
+});
+
+test("the product shot matches the theme and is a real picture", async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem("monotes-theme", "dark"));
+  await page.goto("/");
+  const shot = page.getByRole("img", { name: /^The Monotes editor/ });
+  // One picture per theme and width is in the page; only the matching one is shown.
+  await expect(shot).toHaveCount(1);
+  const src = await shot.getAttribute("src");
+  expect(src).toMatch(/^\/landing\/editor(-phone)?-dark\.webp$/);
+  const picture = await request.get(src!);
+  expect(picture.status()).toBe(200);
+  expect(picture.headers()["content-type"]).toBe("image/webp");
 });
