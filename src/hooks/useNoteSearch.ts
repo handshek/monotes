@@ -5,33 +5,49 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import { useSearchCloudNotes } from "@/lib/cloud-notes";
 import { useNoteList, type NoteListEntry } from "@/hooks/useNoteList";
+import { useCurrentOwner } from "@/lib/current-owner";
 
 export type NoteSearchResult = NoteListEntry;
 
-type CloudMatch = FunctionReturnType<typeof api.notes.searchNotes>[number];
+type CloudMatch = Pick<FunctionReturnType<typeof api.notes.searchNotes>[number], "noteId" | "content" | "updatedAt">;
+
+// The account's matches, and the account that sent them.
+type CloudMatches = { account: string; notes: CloudMatch[] };
 
 const NONE: NoteSearchResult[] = [];
 
 /*
  * The notes a search shows. With no query, the note list as it stands. With
- * one, this device's notes whose text holds it, ignoring case, then the
- * account's matches this device doesn't hold, as the account sends them.
- * Undefined while the notes it starts from are still loading; the account's
- * matches join whenever they arrive.
+ * one, the notes whose text holds it, ignoring case, newest first, as the note
+ * list orders them. A note on this device is judged by its own text, which is
+ * never older than its cloud copy. The account's matches this device doesn't
+ * hold join only in that account's own space (docs/adr/0001), whenever they
+ * arrive. Undefined while the notes it starts from are still loading.
  */
 export function searchNoteList(
   query: string,
-  { local, listed, cloud }: { local: NoteListEntry[] | undefined; listed: NoteListEntry[] | undefined; cloud: CloudMatch[] | undefined },
+  {
+    owner,
+    local,
+    listed,
+    cloud,
+  }: {
+    owner: string | null | undefined;
+    local: NoteListEntry[] | undefined;
+    listed: NoteListEntry[] | undefined;
+    cloud: CloudMatches | undefined;
+  },
 ): NoteSearchResult[] | undefined {
   if (!query) return listed;
   if (!local) return undefined;
   const lowercaseQuery = query.toLowerCase();
   const matches = local.filter((note) => note.content.toLowerCase().includes(lowercaseQuery));
-  const localIds = new Set(matches.map((note) => note.id));
-  const cloudOnly = (cloud ?? [])
-    .filter((note) => !localIds.has(note.noteId))
+  if (!cloud || !owner || cloud.account !== owner) return matches;
+  const here = new Set(local.map((note) => note.id));
+  const elsewhere = cloud.notes
+    .filter((note) => !here.has(note.noteId))
     .map((note) => ({ id: note.noteId, content: note.content, updatedAt: note.updatedAt }));
-  return [...matches, ...cloudOnly];
+  return [...matches, ...elsewhere].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export function useNoteSearch(searchQuery: string) {
@@ -43,9 +59,15 @@ export function useNoteSearch(searchQuery: string) {
     return () => window.clearTimeout(timer);
   }, [trimmedQuery]);
 
-  const { local, notes: listed } = useNoteList();
-  const cloud = useSearchCloudNotes(query || undefined);
-  const found = useMemo(() => searchNoteList(query, { local, listed, cloud }), [query, local, listed, cloud]);
+  const owner = useCurrentOwner();
+  const { local, notes: listed, account } = useNoteList();
+  // Only the account whose space this is gets asked.
+  const asking = !!query && !!owner && account === owner;
+  const cloudNotes = useSearchCloudNotes(asking ? query : undefined);
+  const found = useMemo(() => {
+    const cloud = account && cloudNotes ? { account, notes: cloudNotes } : undefined;
+    return searchNoteList(query, { owner, local, listed, cloud });
+  }, [query, owner, local, listed, account, cloudNotes]);
 
   return { notes: found ?? NONE, query, isLoading: found === undefined };
 }

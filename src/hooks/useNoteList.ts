@@ -55,5 +55,6 @@ export function useNoteList() {
     () => (owner && local && !waiting ? withAccountNotes(owner, local, account) : undefined),
     [owner, local, account, waiting],
   );
-  return { local, notes };
+  // The account whose notes the list holds, once it has answered.
+  return { local, notes, account: account?.account };
 }

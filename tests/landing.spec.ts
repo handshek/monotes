@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { editor, markReturning } from "./notes-helpers";
+import { editor, markReturning, readStoredNote } from "./notes-helpers";
 
 const promise = "A note taker that feels like a text editor.";
 
@@ -15,7 +15,9 @@ test("a first visit to / shows the landing page, and the note list once a note e
   const welcome = page.getByRole("dialog", { name: "Welcome to Monotes" });
   await expect(welcome).toBeVisible();
   await welcome.getByRole("button", { name: "Start writing", exact: true }).click();
-  await expect(editor(page)).toBeVisible();
+  // A new note is saved once something is typed in it.
+  await editor(page).fill("A first note.");
+  await expect.poll(() => readStoredNote(page, new URL(page.url()).pathname.slice(1))).not.toBeNull();
 
   await page.goto("/");
   await expect(page.getByRole("region", { name: "Your Notes", exact: true }).getByRole("link")).toHaveCount(1);
@@ -33,6 +35,9 @@ test("a returning browser sees its notes at /, not the landing page", async ({ p
 test("notes stored before the returning cookie existed bring the list back", async ({ page, context }) => {
   await page.goto("/new");
   await expect(page).toHaveURL(/\/[0-9A-Za-z]{10}$/);
+  await page.getByRole("dialog", { name: "Welcome to Monotes" }).getByRole("button", { name: "Start writing", exact: true }).click();
+  await editor(page).fill("Written before the cookie.");
+  await expect.poll(() => readStoredNote(page, new URL(page.url()).pathname.slice(1))).not.toBeNull();
   await context.clearCookies();
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Create new note", exact: true })).toBeVisible();

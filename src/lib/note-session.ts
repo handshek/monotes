@@ -1,5 +1,5 @@
 import { liveQuery } from "dexie";
-import { discardEmptyNote, getNote, saveNote } from "@/lib/local-notes";
+import { discardEmptyNote, openNote, saveNote } from "@/lib/local-notes";
 import { holdOpen, whileClosedEverywhere } from "@/lib/open-notes";
 import { requestStoragePersistenceOnce } from "@/lib/storage-persistence";
 import type { LocalRevision, NoteContent } from "@/lib/local-db";
@@ -33,7 +33,7 @@ export const deviceNoteStore: NoteStore = {
     const release = holdOpen(slug, () => {
       subscription = liveQuery(async () => {
         try {
-          return { note: await getNote(slug) };
+          return { note: await openNote(slug) };
         } catch {
           return null;
         }
