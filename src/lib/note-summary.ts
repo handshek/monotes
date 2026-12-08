@@ -10,8 +10,14 @@ export const UNTITLED_NOTE = "Untitled note";
 const LEADING_MARKDOWN = /^\s{0,3}(?:#{1,6}(?=\s|$)|>+|[-*+](?=\s)|\d+[.)](?=\s))\s*(?:\[[ xX]\]\s+)?/;
 const CLOSING_HASHES = /\s+#+\s*$/;
 
-function words(text: string): string[] {
-  return text.split(/\s+/).filter(Boolean);
+/* The first `count` words of the text, read no further than they reach. */
+function words(text: string, count: number): string[] {
+  const found: string[] = [];
+  if (count <= 0) return found;
+  for (const [word] of text.matchAll(/\S+/g)) {
+    if (found.push(word) === count) break;
+  }
+  return found;
 }
 
 export function noteTitleLine(line: string): string {
@@ -25,14 +31,35 @@ export interface NoteSummary {
   preview: string;
 }
 
-export function summarizeNote(content: string | undefined | null, maxWords = 20): NoteSummary {
-  const lines = (content ?? "").split(/\r?\n/);
-  const first = lines.findIndex((line) => noteTitleLine(line).length > 0);
-  if (first === -1) return { title: null, preview: "" };
+/* The note's lines one at a time, so a summary reads only as far as its words reach. */
+function* linesOf(content: string) {
+  let start = 0;
+  while (start <= content.length) {
+    const end = content.indexOf("\n", start);
+    const stop = end === -1 ? content.length : end;
+    yield content.slice(start, stop > start && content[stop - 1] === "\r" ? stop - 1 : stop);
+    if (end === -1) return;
+    start = end + 1;
+  }
+}
 
-  const titleWords = words(noteTitleLine(lines[first])).slice(0, maxWords);
-  const rest = words(lines.slice(first + 1).map(noteTitleLine).join(" ")).slice(0, maxWords - titleWords.length);
-  return { title: titleWords.join(" "), preview: rest.join(" ") };
+// The sidebar summarizes every note on each change, so this stops once the word budget is spent instead of reading
+// the whole note.
+export function summarizeNote(content: string | undefined | null, maxWords = 20): NoteSummary {
+  let title: string[] | null = null;
+  const rest: string[] = [];
+  for (const line of linesOf(content ?? "")) {
+    const text = noteTitleLine(line);
+    if (title === null) {
+      if (text.length > 0) title = words(text, maxWords);
+      if (title?.length === maxWords) break;
+      continue;
+    }
+    rest.push(...words(text, maxWords - title.length - rest.length));
+    if (title.length + rest.length >= maxWords) break;
+  }
+  if (title === null) return { title: null, preview: "" };
+  return { title: title.join(" "), preview: rest.join(" ") };
 }
 
 export function noteTitle(content: string | undefined | null): string {

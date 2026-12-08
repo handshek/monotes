@@ -22,8 +22,10 @@ import { Input } from "@/components/sodium/ui/input";
  */
 export const PREVIEW_SIGNIN = process.env.NEXT_PUBLIC_MONOTES_PREVIEW_SIGNIN === "true";
 
-// Everyone who can open a preview can read this, and that's fine: a preview's
-// backend is empty, created for one pull request and deleted within days.
+// Everyone who can open a preview can read this, and that's fine: every preview
+// uses one shared Convex preview deployment, `shared-preview`, which holds only
+// test data. Convex deletes it about 5 days after it is created, and the next
+// preview build makes a new, empty one (see docs/preview-deployments.md).
 const PASSWORD = "test-password-1234";
 const TEST_ACCOUNTS = ["alice@test.local", "bob@test.local"];
 

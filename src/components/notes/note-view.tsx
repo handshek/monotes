@@ -1,19 +1,26 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useConvex, useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { getDB } from "@/lib/local-db";
 import { hydrateCloudNote, markConnected } from "@/lib/collab/store";
-import { getNote } from "@/lib/local-notes";
+import { openNote } from "@/lib/local-notes";
 import { useCurrentOwner } from "@/lib/current-owner";
 import { useUploadQueue } from "@/contexts/upload-queue-context";
 import { noteTitle } from "@/lib/note-summary";
 import NotesEditor from "./notes-editor";
-import CollabNoteEditor from "./collab-note-editor";
+import { preloadNotePreview } from "./note-preview";
+import { useIdle } from "@/hooks/use-idle";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/sodium/ui/alert";
 import { Button } from "@/components/sodium/ui/button";
+
+// Most notes aren't connected, so the collaborative editor loads when one opens, or once the page is idle.
+// The preload below goes through the same loader, so it fetches the chunks this component uses (see note-preview).
+const loadCollabEditor = () => import("./collab-note-editor");
+const CollabNoteEditor = dynamic(loadCollabEditor, { ssr: false });
 
 /*
  * Choose how to open a note. Ordinary scratch notes keep the local editor.
@@ -26,11 +33,14 @@ import { Button } from "@/components/sodium/ui/button";
 export default function NoteView({ noteId }: { noteId: string }) {
   const convex = useConvex();
   const owner = useCurrentOwner();
-  const row = useLiveQuery(async () => (owner ? getNote(noteId) : undefined), [noteId, owner]);
+  // A new note nothing has been typed into yet opens as an empty one, without asking the cloud for a copy.
+  const row = useLiveQuery(async () => (owner ? openNote(noteId) : undefined), [noteId, owner]);
   // Another owner's copy reads as missing, and nothing may write over it.
+  // Asked only while the note reads as missing, so it isn't asked again on every save.
+  const missing = row === null;
   const elsewhere = useLiveQuery(
-    async () => row === null && !!(await getDB().notes.get(noteId)),
-    [noteId, row],
+    async () => missing && !!(await getDB().notes.get(noteId)),
+    [noteId, missing],
   );
   const { isAuthenticated } = useConvexAuth();
   const watch = isAuthenticated && row !== undefined && !row?.collab;
@@ -47,6 +57,14 @@ export default function NoteView({ noteId }: { noteId: string }) {
   const [failedRun, setFailedRun] = useState<string | null>(null);
   const copyFailed = copyRun !== null && failedRun === copyRun;
   const tabTitle = row ? `${noteTitle(row.content)} · Monotes` : null;
+
+  // Fetched while online, so the service worker has them when a connected note or the preview opens offline.
+  const idle = useIdle();
+  useEffect(() => {
+    if (!idle) return;
+    void loadCollabEditor();
+    preloadNotePreview();
+  }, [idle]);
 
   // The tab and browser history name the note; leaving it restores the app's name.
   useEffect(() => {
@@ -83,15 +101,21 @@ export default function NoteView({ noteId }: { noteId: string }) {
   }, [synced, cloudGone, cloudMoved, seenRevision, queue, noteId]);
 
   if (row === undefined) return null;
+  // The page's only heading: the note's name, as the tab and the lists give it, for anyone who moves by headings.
+  // Nothing shows: on screen the note's own first line is its title.
+  const heading = <h1 className="sr-only">{noteTitle(row?.content)}</h1>;
   if (row?.collab) {
     return (
-      <CollabNoteEditor
-        key={row.collab.epoch}
-        noteId={noteId}
-        epoch={row.collab.epoch}
-        lastEdited={row.updatedAt}
-        fallbackText={row.content}
-      />
+      <>
+        {heading}
+        <CollabNoteEditor
+          key={row.collab.epoch}
+          noteId={noteId}
+          epoch={row.collab.epoch}
+          lastEdited={row.updatedAt}
+          fallbackText={row.content}
+        />
+      </>
     );
   }
   if (row === null && !elsewhere && isAuthenticated && (info === undefined || needsCopy)) {
@@ -116,5 +140,10 @@ export default function NoteView({ noteId }: { noteId: string }) {
       </p>
     );
   }
-  return <NotesEditor key={owner} noteId={noteId} />;
+  return (
+    <>
+      {heading}
+      <NotesEditor key={owner} noteId={noteId} />
+    </>
+  );
 }

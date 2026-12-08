@@ -3,8 +3,7 @@
  * functions require the signed-in owner's session; agent keys cannot call
  * them, so an agent can never grant itself access.
  */
-import { getAuthUserId } from "@convex-dev/auth/server";
-import { getSignedInUserId } from "./lib/auth";
+import { getActionSession, getSignedInUserId, isLiveSession } from "./lib/auth";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -65,15 +64,15 @@ export const createConnection = action({
     | { status: "created"; connectionId: Id<"agentConnections">; name: string; token: string }
     | { status: "signed_out" | "invalid_name" | "too_many" }
   > => {
-    // An action can't read the database; insertConnection refuses an account being deleted.
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return { status: "signed_out" };
+    // An action can't read the database; insertConnection checks the session.
+    const session = await getActionSession(ctx);
+    if (session === null) return { status: "signed_out" };
     const cleaned = cleanConnectionName(name);
     if (!cleaned) return { status: "invalid_name" };
     const token = generateToken();
     const result: { status: "created"; connectionId: Id<"agentConnections"> } | { status: "too_many" | "signed_out" } =
       await ctx.runMutation(internal.agents.insertConnection, {
-        userId,
+        ...session,
         name: cleaned,
         tokenHash: await sha256Hex(token),
         tokenPrefix: tokenLabel(token),
@@ -85,10 +84,15 @@ export const createConnection = action({
 });
 
 export const insertConnection = internalMutation({
-  args: { userId: v.id("users"), name: v.string(), tokenHash: v.string(), tokenPrefix: v.string() },
-  handler: async (ctx, args) => {
-    const owner = await ctx.db.get(args.userId);
-    if (!owner || owner.deletingAt !== undefined) return { status: "signed_out" as const };
+  args: {
+    userId: v.id("users"),
+    sessionId: v.union(v.string(), v.null()),
+    name: v.string(),
+    tokenHash: v.string(),
+    tokenPrefix: v.string(),
+  },
+  handler: async (ctx, { sessionId, ...args }) => {
+    if (!(await isLiveSession(ctx, args.userId, sessionId))) return { status: "signed_out" as const };
     if ((await activeConnections(ctx, args.userId)).length >= MAX_CONNECTIONS_PER_USER) {
       return { status: "too_many" as const };
     }

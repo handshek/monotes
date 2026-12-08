@@ -1,5 +1,7 @@
 # Monotes
 
+To prove a change works in the running app (start it, drive it like a user, screenshots, video, test sign-in), follow `.agents/skills/verify-monotes/SKILL.md`.
+
 ## UI
 Build UI with Sodium: follow `.agents/skills/sodium/SKILL.md` and its components in `src/components/sodium/`.
 

@@ -7,8 +7,7 @@
  * returns the agent's private access file. Only the code's hash is stored.
  * A pairing counts as connected only after the agent actually reads the note.
  */
-import { getAuthUserId } from "@convex-dev/auth/server";
-import { getSignedInUserId } from "./lib/auth";
+import { getActionSession, getSignedInUserId, isLiveSession } from "./lib/auth";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -60,9 +59,9 @@ export const start = action({
     replaces: v.optional(v.id("agentPairings")),
   },
   handler: async (ctx, args): Promise<StartResult> => {
-    // An action can't read the database; insert refuses an account being deleted.
-    const userId = await getAuthUserId(ctx);
-    if (userId === null) return { status: "signed_out" };
+    // An action can't read the database; insert checks the session.
+    const session = await getActionSession(ctx);
+    if (session === null) return { status: "signed_out" };
     const name = cleanConnectionName(args.name);
     if (!name) return { status: "invalid_name" };
     const siteOrigin = cleanSiteOrigin(args.siteOrigin);
@@ -72,7 +71,7 @@ export const start = action({
       | { status: "created"; pairingId: Id<"agentPairings">; expiresAt: number }
       | Exclude<StartResult, { status: "created" }> =
       await ctx.runMutation(internal.pairing.insert, {
-        userId,
+        ...session,
         noteId: args.noteId,
         name,
         access: args.access,
@@ -132,6 +131,7 @@ async function cancelPairing(
 export const insert = internalMutation({
   args: {
     userId: v.id("users"),
+    sessionId: v.union(v.string(), v.null()),
     noteId: v.string(),
     name: v.string(),
     access: grantAccess,
@@ -141,8 +141,7 @@ export const insert = internalMutation({
   },
   handler: async (ctx, args) => {
     const now = Date.now();
-    const owner = await ctx.db.get(args.userId);
-    if (!owner || owner.deletingAt !== undefined) return { status: "signed_out" as const };
+    if (!(await isLiveSession(ctx, args.userId, args.sessionId))) return { status: "signed_out" as const };
     const note = await findOwnedNote(ctx, args.userId, args.noteId);
     if (!isCollabNote(note) || note.deletedAt) return { status: "not_connected" as const };
     let { name, access } = args;

@@ -1,33 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { useBreakpoint } from "@/hooks/use-breakpoint";
+import dynamic from "next/dynamic";
 import { Button } from "@/components/sodium/ui/button";
 import { Icon, Settings } from "@/components/sodium/icon";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/sodium/ui/dialog";
-import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/sodium/ui/sheet";
-import { SettingsContent } from "./settings-content";
-import { editorFocusTarget } from "@/lib/editor-focus";
+import { useIdle } from "@/hooks/use-idle";
 
-const DESCRIPTION = "Customize your settings here.";
+// The settings load once the page is idle, or at once when opened, so a note is editable before their code arrives.
+const SettingsDialog = dynamic(() => import("./settings-dialog"), { ssr: false });
 
 export default function SettingsTrigger() {
   const [open, setOpen] = useState(false);
-  const isMobile = useBreakpoint(768);
+  const idle = useIdle();
 
   return (
     <>
@@ -40,46 +24,7 @@ export default function SettingsTrigger() {
         <Icon icon={Settings} />
       </Button>
 
-      <Sheet open={open && isMobile} onOpenChange={setOpen}>
-        <SheetContent
-          side="bottom"
-          showCloseButton
-          className="h-[calc(100dvh-var(--space-10)*2)]"
-          finalFocus={editorFocusTarget}
-        >
-          <SheetHeader>
-            <SheetTitle>Settings</SheetTitle>
-          </SheetHeader>
-          <SettingsContent
-            Body={SheetBody}
-            description={
-              <SheetDescription className="sr-only">
-                {DESCRIPTION}
-              </SheetDescription>
-            }
-          />
-        </SheetContent>
-      </Sheet>
-
-      <Dialog open={open && !isMobile} onOpenChange={setOpen}>
-        <DialogContent
-          size="lg"
-          className="h-[calc(100dvh-var(--space-10)*4)]"
-          finalFocus={editorFocusTarget}
-        >
-          <DialogHeader>
-            <DialogTitle>Settings</DialogTitle>
-          </DialogHeader>
-          <SettingsContent
-            Body={DialogBody}
-            description={
-              <DialogDescription className="sr-only">
-                {DESCRIPTION}
-              </DialogDescription>
-            }
-          />
-        </DialogContent>
-      </Dialog>
+      {(idle || open) && <SettingsDialog open={open} onOpenChange={setOpen} />}
     </>
   );
 }

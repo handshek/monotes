@@ -47,6 +47,44 @@ test("a returning visitor opens, reloads and edits notes offline", async ({ page
   await expect(editor(page)).toHaveText("Packing listWritten while offline.");
 });
 
+// The preview, settings and search load after the note is editable. The worker keeps them from then on, so they open
+// offline even in a session that never opened them while connected.
+test("code that loads after the note is editable opens offline", async ({ page, context, isMobile }) => {
+  const id = await createNote(page);
+  await editor(page).fill("# Trip\n\nPack **boots**.");
+  await waitForStoredContent(page, id, "# Trip\n\nPack **boots**.");
+  await waitForOfflineShell(page);
+  // It loads once the page is idle, within two seconds of the editor at most.
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(2500);
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const name = (await caches.keys()).find((key) => key.startsWith("monotes-static-"));
+        const cache = await caches.open(name!);
+        const loaded = performance
+          .getEntriesByType("resource")
+          .map((entry) => new URL(entry.name).pathname)
+          .filter((path) => path.startsWith("/_next/static/"));
+        const missing = await Promise.all(loaded.map(async (path) => !(await cache.match(path))));
+        return missing.filter(Boolean).length;
+      }),
+    )
+    .toBe(0);
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(editor(page)).toBeVisible();
+  await page.getByRole("button", { name: "Preview Markdown", exact: true }).click();
+  await expect(page.getByRole("article", { name: "Note preview" }).getByText("boots")).toBeVisible();
+  await page.getByRole("button", { name: "Back to editing", exact: true }).click();
+  if (!isMobile) {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  }
+  await context.setOffline(false);
+});
+
 test("the worker keeps only the signed-out shell pages", async ({ page }) => {
   const id = await createNote(page);
   await waitForOfflineShell(page);

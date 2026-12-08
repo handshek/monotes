@@ -1,6 +1,6 @@
 import { createTheme } from "@uiw/codemirror-themes";
 import type { Extension } from "@codemirror/state";
-import { EditorView, panels } from "@codemirror/view";
+import { EditorView, ViewPlugin, panels } from "@codemirror/view";
 import { syntaxHighlighting, HighlightStyle } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 
@@ -42,6 +42,14 @@ export const cmAppearanceTheme = EditorView.theme(
       zIndex: "var(--z-raised)",
     },
     ".cm-vim-panel": { fontFamily: "var(--font-mono)", minHeight: "var(--row-sm)", alignItems: "center" },
+    // codemirror-vim sets the prompt to the browser's `monospace` inline, and a field doesn't inherit its font,
+    // so what is typed after `:` or `/` would be set in another face than the note.
+    ".cm-vim-panel span, .cm-vim-panel input": {
+      fontFamily: "var(--font-mono) !important",
+      fontSize: "inherit",
+      lineHeight: "inherit",
+      color: "inherit",
+    },
     // codemirror-vim sets its messages to red inline.
     ".cm-vim-message": { color: "var(--fail-text) !important" },
     ".cm-content::after": {
@@ -104,7 +112,28 @@ export const cmHighlightStyles = HighlightStyle.define([
  * text: `place` is the element the note's layout keeps there, as wide as the note.
  */
 export function commandLineAt(place: HTMLElement | null | undefined): Extension {
-  return place ? panels({ bottomContainer: place }) : [];
+  return [place ? panels({ bottomContainer: place }) : [], nameCommandLine(place)];
+}
+
+export const COMMAND_LINE_LABEL = "Vim command line";
+
+/*
+ * codemirror-vim builds the command line's field without a name, so a screen reader announces only "edit text".
+ * The field is made each time the line opens; this names it as it appears, wherever the panel is.
+ */
+function nameCommandLine(place: HTMLElement | null | undefined): Extension {
+  return ViewPlugin.define((view) => {
+    const root = place ?? view.dom;
+    const name = () => {
+      for (const field of root.querySelectorAll(".cm-vim-panel input:not([aria-label])")) {
+        field.setAttribute("aria-label", COMMAND_LINE_LABEL);
+      }
+    };
+    const observer = new MutationObserver(name);
+    observer.observe(root, { childList: true, subtree: true });
+    name();
+    return { destroy: () => observer.disconnect() };
+  });
 }
 
 export function editorThemeExtensions() {

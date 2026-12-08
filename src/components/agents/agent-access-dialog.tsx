@@ -26,9 +26,8 @@ import { CreateAgentKey } from "./agent-setup";
 import NoteAgents from "./note-agents";
 import PairAgent from "./pair-agent";
 import StopLiveEditing from "./stop-live-editing";
+import { REOPEN_KEY } from "@/lib/agent-access-reopen";
 
-/* Set when a note is connected so the dialog reopens in the collaborative editor. */
-export const REOPEN_KEY = "monotes-reopen-agent-access";
 
 interface AgentAccessDialogProps {
   open: boolean;

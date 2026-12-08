@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { api } from "../../../../convex/_generated/api";
 import Navbar from "@/app/(notes)/navbar";
@@ -25,17 +25,8 @@ import { toast } from "@/components/sodium/ui/toast";
 import { TrashCan } from "@/components/sodium/icon";
 import { useCurrentOwner } from "@/lib/current-owner";
 import { LOCAL_OWNER } from "@/lib/local-db";
-import { noteTitle } from "@/lib/note-summary";
-import { eraseLocalNote, listLocalTrash, purgeLocalTrash, restoreLocalNote } from "@/lib/trash";
-
-/* A deleted note in the Trash: Local only ones live on this device, the rest in the account. */
-interface TrashEntry {
-  id: string;
-  title: string;
-  place: "device" | "account" | "connected";
-  deletedAt: number;
-  purgeAt: number;
-}
+import { listLocalTrash, purgeLocalTrash, trashEntries, type TrashEntry } from "@/lib/trash";
+import { useNoteTrash } from "@/hooks/useNoteTrash";
 
 const PLACE_LABEL = { device: "Local only", account: "Synced", connected: "Connected" } as const;
 
@@ -50,27 +41,8 @@ function useTrash() {
   // When the page opened: a note whose erasure date passed earlier is hidden even before the hourly job erases it.
   const [now] = useState(() => Date.now());
   const entries = useMemo(() => {
-    if (!local || (asking && cloud === undefined)) return undefined;
-    const fromDevice: TrashEntry[] = local.map((entry) => ({
-      id: entry.id,
-      title: noteTitle(entry.note.content),
-      place: "device",
-      deletedAt: entry.deletedAt,
-      purgeAt: entry.purgeAt,
-    }));
-    const fromAccount: TrashEntry[] =
-      cloud && cloud.account === owner
-        ? cloud.notes
-            .filter((note) => note.purgeAt > now)
-            .map((note) => ({
-              id: note.noteId,
-              title: noteTitle(note.head),
-              place: note.connected ? "connected" : "account",
-              deletedAt: note.deletedAt,
-              purgeAt: note.purgeAt,
-            }))
-        : [];
-    return [...fromDevice, ...fromAccount].sort((a, b) => b.deletedAt - a.deletedAt);
+    if (!owner || !local || (asking && cloud === undefined)) return undefined;
+    return trashEntries(owner, local, cloud, now);
   }, [local, cloud, asking, owner, now]);
   return { entries, signedIn: asking };
 }
@@ -78,8 +50,7 @@ function useTrash() {
 export default function TrashPage() {
   const router = useRouter();
   const { entries, signedIn } = useTrash();
-  const restoreCloud = useMutation(api.deletion.restoreNote);
-  const eraseCloud = useMutation(api.deletion.deleteForever);
+  const trash = useNoteTrash();
   // The dialog keeps its last target while it closes, so the title doesn't empty mid-fade.
   const [erasing, setErasing] = useState<TrashEntry | null>(null);
   const [eraseOpen, setEraseOpen] = useState(false);
@@ -89,41 +60,24 @@ export default function TrashPage() {
   }, []);
 
   const restore = async (entry: TrashEntry) => {
-    let restored: boolean;
-    let connected = false;
-    if (entry.place === "device") {
-      restored = await restoreLocalNote(entry.id);
-    } else {
-      const result = await restoreCloud({ noteId: entry.id }).catch(() => null);
-      restored = result?.status === "restored";
-      connected = result?.status === "restored" && result.connected;
-      if (result?.status === "signed_out") {
-        toast.fail(`Your session has ended, so “${entry.title}” wasn’t restored. Sign in again to restore it.`);
-        return;
-      }
+    const result = await trash.restore(entry);
+    if (result.status === "signed_out") {
+      toast.fail(`Your session has ended, so “${entry.title}” wasn’t restored. Sign in again to restore it.`);
+      return;
     }
-    if (!restored) {
+    if (result.status === "failed") {
       toast.fail(`Couldn’t restore “${entry.title}”. Try again.`);
       return;
     }
     toast.success(`Restored “${entry.title}”.`, {
-      description: connected ? "Agents need access granted again from the note’s Agent access menu." : undefined,
+      description: result.connected ? "Agents need access granted again from the note’s Agent access menu." : undefined,
       action: { label: "Open", onClick: () => router.push(`/${entry.id}`) },
     });
   };
 
   // A refusal is thrown, so the dialog stays open and says why nothing was erased.
   const erase = async (entry: TrashEntry) => {
-    if (entry.place === "device") {
-      await eraseLocalNote(entry.id);
-    } else {
-      const result = await eraseCloud({ noteId: entry.id }).catch(() => {
-        throw new Error(`Monotes couldn’t reach your account, so “${entry.title}” wasn’t erased. Try again.`);
-      });
-      if (result.status === "signed_out") {
-        throw new Error(`Your session has ended, so “${entry.title}” wasn’t erased. Sign in again to erase it.`);
-      }
-    }
+    await trash.erase(entry);
     toast(`Erased “${entry.title}”.`);
   };
 
@@ -143,7 +97,8 @@ export default function TrashPage() {
             <Empty>
               <EmptyHeader>
                 <EmptyIcon icon={TrashCan} />
-                <EmptyTitle>Trash is empty</EmptyTitle>
+                {/* Sodium sets an empty state's title as an h3; here it comes straight after the page's h1. */}
+                <EmptyTitle role="heading" aria-level={2}>Trash is empty</EmptyTitle>
                 <EmptyDescription>Notes you delete appear here for 30 days.</EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -165,7 +120,7 @@ export default function TrashPage() {
                           </span>
                         </div>
                       </div>
-                      <div className="flex shrink-0 gap-2">
+                      <div data-slot="trash-actions" className="flex shrink-0 gap-2">
                         <Button size="sm" variant="secondary" onClick={() => void restore(entry)}>
                           Restore
                         </Button>

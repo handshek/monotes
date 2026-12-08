@@ -27,6 +27,7 @@ import { editorInfo } from "@/lib/editor-info";
 import { useNoteSync } from "@/contexts/note-sync-context";
 import { useVimCommands } from "@/hooks/useVimCommands";
 import { useNotePreview } from "@/hooks/useNotePreview";
+import { markEditorReady } from "@/hooks/use-idle";
 import { agentMarks } from "@/lib/collab/agent-marks";
 import { CollabSession, type SessionStatus } from "@/lib/collab/session";
 import type { RestoreReadiness } from "./note-history-dialog";
@@ -257,6 +258,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
         annotations: Transaction.addToHistory.of(false),
       });
       startInsertWhenEmpty(view);
+      markEditorReady();
       setPhase({ kind: "ready" });
     };
     start().catch(() => {
