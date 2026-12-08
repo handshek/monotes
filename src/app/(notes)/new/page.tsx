@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { startNewNote } from "@/lib/local-notes";
+import { useOpenNewNote } from "@/hooks/use-open-new-note";
 import { generateSlug } from "@/lib/ids";
 
 /*
@@ -12,21 +11,19 @@ import { generateSlug } from "@/lib/ids";
  * starts the same note instead of another one.
  */
 export default function NewNote() {
-  const router = useRouter();
+  const openNewNote = useOpenNewNote();
   const [slug] = useState(generateSlug);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    void startNewNote(slug).then((started) => {
-      if (cancelled) return;
-      if (started) router.replace(`/${slug}`);
-      else setError(true);
+    void openNewNote({ slug, replace: true, stillWanted: () => !cancelled }).then((started) => {
+      if (!cancelled && !started) setError(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [router, slug]);
+  }, [openNewNote, slug]);
 
   return (
     <main className="flex min-h-dvh items-center justify-center bg-page text-text-1">

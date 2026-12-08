@@ -8,10 +8,12 @@ import {
   bringLocalNotes,
   confirmSignIn,
   countLocalUserNotes,
-  createNewNote,
   getNote,
   listOwnerNotes,
+  saveNote,
+  startNewNote,
 } from "../../src/lib/local-notes";
+import { createDraft } from "../../src/lib/local-drafts";
 import { hydrateCloudNote, markConnected } from "../../src/lib/collab/store";
 
 const A = "user_a";
@@ -24,6 +26,12 @@ const note = (id: string, owner: string, extra: Partial<NoteContent> = {}): Note
   cloudStatus: "local",
   ...extra,
 });
+/* A new note as every entry point starts it, then its first typing, which is what writes it. */
+async function typeIntoNewNote(id: string, text = "typed") {
+  await startNewNote(id);
+  const empty: NoteContent = { id, owner: readCurrentOwner(), content: "", updatedAt: 0, cloudStatus: "local" };
+  return saveNote(createDraft(empty, text));
+}
 const cloudHolding = (...ids: string[]) => ({
   listNotes: async () => ids.map((noteId) => ({ noteId, head: "", words: 0, updatedAt: 1 })),
 });
@@ -56,7 +64,7 @@ describe("separate spaces", () => {
 
   it("stamps the current owner at every creation site", async () => {
     setCurrentOwner(A);
-    await createNewNote("n1");
+    await typeIntoNewNote("n1");
     await hydrateCloudNote("n2", "cloud", 1, 1);
     await markConnected("n3", "epoch", "server", 1);
     const rows = await getDB().notes.bulkGet(["n1", "n2", "n3"]);
@@ -65,7 +73,8 @@ describe("separate spaces", () => {
 
   it("owns a Local only note made while signed in", async () => {
     setCurrentOwner(A);
-    const created = await createNewNote("n1");
+    expect(await getDB().notes.get("n1")).toBeUndefined();
+    const created = await typeIntoNewNote("n1");
     expect(created).toMatchObject({ owner: A, cloudStatus: "local" });
   });
 });
