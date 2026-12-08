@@ -12,8 +12,23 @@ import { capture, createNote, editor, readStoredNote, waitForStoredContent } fro
  */
 
 const liveEditor = (page: Page) => page.locator('.cm-content[data-collab="true"]');
-const sharingStatus = (page: Page) => page.getByRole("status", { name: "Connection status" });
-const syncStatus = (page: Page) => page.getByRole("status", { name: "Sync status" });
+/* The note's status line, at the bottom of its column, reports a connected note's connection or a note's sync. */
+const noteHud = (page: Page) => page.locator('[data-slot="note-hud"]');
+const sharingStatus = (page: Page) => noteHud(page).getByRole("status", { name: "Connection status" });
+const syncStatus = (page: Page) => noteHud(page).getByRole("status", { name: "Sync status" });
+
+/*
+ * Run one of the note's hover actions ("Open Agent access", "Sync to cloud", "Stop syncing", ...). The icons hide
+ * while someone types; moving the pointer onto one brings them back, as it does for a person.
+ */
+const noteActionButton = (page: Page, name: string) =>
+  page.getByRole("toolbar", { name: "Note actions" }).getByRole("button", { name, exact: true });
+
+async function noteAction(page: Page, name: string) {
+  const button = noteActionButton(page, name);
+  await button.hover();
+  await button.click();
+}
 
 async function signIn(page: Page, label: string, email = `${label}-${Date.now()}@example.test`) {
   await page.goto("/signin");
@@ -26,7 +41,7 @@ async function signIn(page: Page, label: string, email = `${label}-${Date.now()}
 
 /* Share the open note with agents and wait for the dialog to reopen in the live editor. */
 async function allowAgents(page: Page) {
-  await page.getByRole("button", { name: "Agent access", exact: true }).click();
+  await noteAction(page, "Open Agent access");
   await page.getByRole("dialog", { name: "Agent access" }).getByRole("button", { name: "Allow agents on this note" }).click();
   await expect(liveEditor(page)).toBeVisible();
   const dialog = page.getByRole("dialog", { name: "Agent access" });
@@ -222,7 +237,7 @@ test("a stale agent edit that overlaps newer typing is refused and access can be
   await expect.poll(() => editorText(page)).toBe("alpha\nbeta by hand\n");
 
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Agent access", exact: true }).click();
+  await noteAction(page, "Open Agent access");
   const dialog = page.getByRole("dialog", { name: "Agent access" });
   await dialog.getByRole("combobox", { name: "Access for Claude Code" }).selectOption("none");
   await expect.poll(async () => (await agent.read(id)).status).toBe(404);
@@ -352,7 +367,7 @@ test("a Synced note follows its owner to another device and neither copy loses t
   const id = await createNote(page);
   await editor(page).fill("from the first device");
   await waitForStoredContent(page, id, "from the first device");
-  await page.getByRole("button", { name: "Local only" }).click();
+  await noteAction(page, "Sync to cloud");
   await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
   await expect(syncStatus(page)).toHaveText("Synced");
 
@@ -429,7 +444,7 @@ test("a device deletes a Synced note it has never opened", async ({ page, browse
   const id = await createNote(page);
   await editor(page).fill("delete me from elsewhere");
   await waitForStoredContent(page, id, "delete me from elsewhere");
-  await page.getByRole("button", { name: "Local only" }).click();
+  await noteAction(page, "Sync to cloud");
   await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
   await expect(syncStatus(page)).toHaveText("Synced");
 
@@ -447,7 +462,8 @@ test("a device deletes a Synced note it has never opened", async ({ page, browse
     await expect(other.getByRole("region", { name: "Your Notes", exact: true }).getByText("No notes yet.")).toBeVisible();
 
     // The first device keeps its copy, as Local only, under the existing rule.
-    await expect(page.getByRole("button", { name: "Local only" })).toBeVisible({ timeout: 15_000 });
+    await expect(syncStatus(page)).toHaveText("Local only", { timeout: 15_000 });
+    await expect(noteActionButton(page, "Sync to cloud")).toBeAttached();
     await expect(editor(page)).toContainText("delete me from elsewhere");
   } finally {
     await otherContext.close();
@@ -470,7 +486,7 @@ test("a lapsed session doesn't delete a Synced note on this device alone", async
   const id = await createNote(page);
   await editor(page).fill("Quarterly plan\nstill in the account");
   await waitForStoredContent(page, id, "Quarterly plan\nstill in the account");
-  await page.getByRole("button", { name: "Local only" }).click();
+  await noteAction(page, "Sync to cloud");
   await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
   await expect(syncStatus(page)).toHaveText("Synced");
 
@@ -622,7 +638,7 @@ test("a resumed setup keeps its agent and access, and cancelling removes only it
   await page.keyboard.press("Escape");
   await page.reload();
   await expect(liveEditor(page)).toBeVisible();
-  await page.getByRole("button", { name: "Agent access", exact: true }).click();
+  await noteAction(page, "Open Agent access");
   dialog = page.getByRole("dialog", { name: "Agent access" });
   await expect(dialog.getByText("Paste this into")).toContainText("Claude Code");
   await dialog.getByRole("button", { name: "New code" }).click();
@@ -673,7 +689,7 @@ test("an agent that first reads another connected note can leave the setup witho
   const beta = await createNote(page);
   await editor(page).fill("# Beta\n");
   await waitForStoredContent(page, beta, "# Beta\n");
-  await page.getByRole("button", { name: "Agent access", exact: true }).click();
+  await noteAction(page, "Open Agent access");
   await page.getByRole("dialog", { name: "Agent access" }).getByRole("button", { name: "Allow agents on this note" }).click();
   await expect(liveEditor(page)).toBeVisible();
   dialog = page.getByRole("dialog", { name: "Agent access" });
@@ -686,7 +702,7 @@ test("an agent that first reads another connected note can leave the setup witho
   // Back on the first note, the setup says what is true and can be left.
   await page.goto(`/${alpha}`);
   await expect(liveEditor(page)).toBeVisible();
-  await page.getByRole("button", { name: "Agent access", exact: true }).click();
+  await noteAction(page, "Open Agent access");
   dialog = page.getByRole("dialog", { name: "Agent access" });
   await expect(dialog.getByText("Codex already works with Monotes")).toBeVisible();
   await expect(dialog.getByText("isn’t confirmed")).toBeVisible();
@@ -695,7 +711,7 @@ test("an agent that first reads another connected note can leave the setup witho
 
   await page.reload();
   await expect(liveEditor(page)).toBeVisible();
-  await page.getByRole("button", { name: "Agent access", exact: true }).click();
+  await noteAction(page, "Open Agent access");
   dialog = page.getByRole("dialog", { name: "Agent access" });
   await expect(dialog.getByRole("button", { name: "Connect another agent" })).toBeVisible();
   await expect(dialog.getByText("Connected · hasn’t read this note yet")).toBeVisible();
@@ -747,7 +763,7 @@ test("stop live editing keeps typing, refuses late agent edits and turns the not
     await expect(liveEditor(other)).toContainText("first line");
 
     await appendInVim(page, " typed before stopping");
-    await page.getByRole("button", { name: "Agent access", exact: true }).click();
+    await noteAction(page, "Open Agent access");
     const access = page.getByRole("dialog", { name: "Agent access" });
     await access.getByRole("button", { name: "Stop live editing" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Stop live editing?" });
@@ -797,7 +813,7 @@ test("stop syncing keeps the note here as Local only, and another device keeps i
   const id = await createNote(page);
   await editor(page).fill("# Stop syncing\n\nkept on both devices");
   await waitForStoredContent(page, id, "# Stop syncing\n\nkept on both devices");
-  await page.getByRole("button", { name: "Local only" }).click();
+  await noteAction(page, "Sync to cloud");
   await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
   await expect(syncStatus(page)).toHaveText("Synced");
 
@@ -810,7 +826,7 @@ test("stop syncing keeps the note here as Local only, and another device keeps i
     await expect(editor(other)).toContainText("kept on both devices");
     await expect(syncStatus(other)).toHaveText("Synced");
 
-    await syncStatus(page).getByRole("button", { name: "Synced" }).click();
+    await noteAction(page, "Stop syncing");
     const dialog = page.getByRole("alertdialog", { name: "Stop syncing this note?" });
     await expect(dialog).toContainText("stays on this device as Local only");
     await capture(page, testInfo, "stop-syncing-dialog-1280");
@@ -819,14 +835,15 @@ test("stop syncing keeps the note here as Local only, and another device keeps i
     await page.setViewportSize({ width: 1280, height: 900 });
     await dialog.getByRole("button", { name: "Stop syncing" }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole("button", { name: "Local only" })).toBeVisible();
     await expect(syncStatus(page)).toHaveText("Local only");
+    await expect(noteActionButton(page, "Sync to cloud")).toBeAttached();
     await expect(editor(page)).toContainText("kept on both devices");
     await capture(page, testInfo, "stop-syncing-done-1280");
 
     // The other device sees the cloud copy go and keeps its own, with a notice.
     await expect(other.getByText("This device keeps its copy as Local only.", { exact: false })).toBeVisible({ timeout: 15_000 });
-    await expect(other.getByRole("button", { name: "Local only" })).toBeVisible();
+    await expect(syncStatus(other)).toHaveText("Local only");
+    await expect(noteActionButton(other, "Sync to cloud")).toBeAttached();
     await expect(editor(other)).toContainText("kept on both devices");
     await capture(other, testInfo, "stop-syncing-other-device-1280");
 
@@ -836,8 +853,8 @@ test("stop syncing keeps the note here as Local only, and another device keeps i
     expect((await readStoredNote(page, id))?.cloudStatus).toBe("local");
     await page.reload();
     await expect(editor(page)).toContainText("and more here");
-    await expect(page.getByRole("button", { name: "Local only" })).toBeVisible();
     await expect(syncStatus(page)).toHaveText("Local only");
+    await expect(noteActionButton(page, "Sync to cloud")).toBeAttached();
   } finally {
     await otherContext.close();
   }
@@ -848,7 +865,7 @@ test("signing in from a note's Agent access returns to that note", async ({ page
   // An empty note is discarded on leaving it, so give it text first.
   await editor(page).fill("Return plan");
   await waitForStoredContent(page, id, "Return plan");
-  await page.getByRole("button", { name: "Agent access", exact: true }).click();
+  await noteAction(page, "Open Agent access");
   await page.getByRole("dialog", { name: "Agent access" }).getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(`/signin?redirectTo=%2F${id}`);
   await page.getByLabel("Test email").fill(`return-${Date.now()}@example.test`);
@@ -857,7 +874,7 @@ test("signing in from a note's Agent access returns to that note", async ({ page
   // The note was written before signing in, so the account offers to take it.
   await page.getByRole("dialog", { name: "Bring in notes from this device?" }).getByRole("button", { name: "Bring in" }).click();
   await expect(editor(page)).toBeVisible();
-  await page.getByRole("button", { name: "Agent access", exact: true }).click();
+  await noteAction(page, "Open Agent access");
   await expect(page.getByRole("dialog", { name: "Agent access" }).getByRole("button", { name: "Allow agents on this note" })).toBeVisible();
 
   // Once signed in, the sign-in page forwards to a safe path and nowhere else.
@@ -881,7 +898,7 @@ test("a deleted Synced note comes back with Undo, and from the account's Trash",
   const id = await createNote(page);
   await editor(page).fill("Garden plan\ntomatoes");
   await waitForStoredContent(page, id, "Garden plan\ntomatoes");
-  await page.getByRole("button", { name: "Local only" }).click();
+  await noteAction(page, "Sync to cloud");
   await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
   await expect(syncStatus(page)).toHaveText("Synced");
 
@@ -918,7 +935,7 @@ test("deleting the account signs out, keeps this device's notes as Local only, a
   const id = await createNote(page);
   await editor(page).fill("Leaving plan\nexport first");
   await waitForStoredContent(page, id, "Leaving plan\nexport first");
-  await page.getByRole("button", { name: "Local only" }).click();
+  await noteAction(page, "Sync to cloud");
   await page.getByRole("dialog", { name: "Sync note to cloud" }).getByRole("button", { name: "Sync to cloud" }).click();
   await expect(syncStatus(page)).toHaveText("Synced");
 
