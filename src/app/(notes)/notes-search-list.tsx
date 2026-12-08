@@ -37,6 +37,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useSidebar } from "@/components/sidebar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNoteSearch } from "@/hooks/useNoteSearch";
+import { listingOf } from "../../../convex/lib/noteListing";
 
 export default function NotesSearchList() {
   const router = useRouter();
@@ -58,11 +59,6 @@ export default function NotesSearchList() {
     query: debouncedQuery,
     isLoading,
   } = useNoteSearch(searchQuery);
-
-  const getWordCount = (content: string | undefined) => {
-    if (!content?.trim()) return 0;
-    return content.trim().split(/\s+/).length;
-  };
 
   const onCreateNew = async () => {
     try {
@@ -146,7 +142,8 @@ export default function NotesSearchList() {
             <ItemGroup variant="plain">
               {visibleNotes.map((note) => {
                 const { title, preview, titleMatch, snippet } = summarizeSearchResult(note.content, debouncedQuery, 40);
-                const wordCount = note.words ?? getWordCount(note.content);
+                // The account's notes carry their count; this device's are counted the same way.
+                const wordCount = note.words ?? listingOf(note.content).words;
                 return (
                   <Item key={note.id} className="items-start py-3">
                     <ItemContent>
