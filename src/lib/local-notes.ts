@@ -2,7 +2,7 @@ import Dexie from "dexie";
 import { adoptOwnerlessNotes, getDB, LOCAL_OWNER, type NoteContent, type RecoveryRecord } from "./local-db";
 import { readCurrentOwner, setCurrentOwner } from "./current-owner";
 import type { CloudVersion, NoteCloud } from "./note-cloud";
-import { compareNoteRevisions, createDraft, readPendingDraft, type NoteDraft } from "./local-drafts";
+import { compareNoteRevisions, readPendingDraft, type NoteDraft } from "./local-drafts";
 
 /* A note in the current owner's space. Anyone else's reads as missing. */
 export async function getNote(slug: string): Promise<NoteContent | null> {
@@ -44,19 +44,6 @@ export async function saveNote(draft: NoteDraft): Promise<NoteContent | null> {
     }
     return updated;
   });
-}
-
-export async function createNewNote(slug: string): Promise<NoteContent> {
-  const empty: NoteContent = {
-    id: slug,
-    owner: readCurrentOwner(),
-    content: "",
-    updatedAt: 0,
-    cloudStatus: "local",
-  };
-  const note = { ...empty, ...createDraft(empty, "") };
-  await getDB().notes.add(note);
-  return note;
 }
 
 /*
