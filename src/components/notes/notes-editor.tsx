@@ -109,6 +109,8 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
       EditorView.scrollMargins.of(() => ({ top: 200, bottom: 200 })),
       keymap.of([{ key: "Mod-s", run: handleSave, preventDefault: true }]),
       EditorState.tabSize.of(settings.tabSize),
+      // The same name the connected editor has, so a screen reader announces the note the same way in both.
+      EditorView.contentAttributes.of({ "aria-label": "Note text" }),
     ];
 
     if (settings.vimMode) {
