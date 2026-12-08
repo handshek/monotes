@@ -13,10 +13,11 @@ const eslintConfig = [
   ...nextVitals,
   ...nextTypescript,
   {
-    // React Compiler rules new in eslint-config-next 16. They flag existing effects and refs; warn until those are reworked.
+    // React Compiler rules new in eslint-config-next 16. Read browser state with useSyncExternalStore (see
+    // src/hooks/use-stored-string.ts), derive what a render can compute, and update refs in an effect.
     rules: {
-      "react-hooks/set-state-in-effect": "warn",
-      "react-hooks/refs": "warn",
+      "react-hooks/set-state-in-effect": "error",
+      "react-hooks/refs": "error",
     },
   },
 ];

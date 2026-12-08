@@ -7,8 +7,8 @@
     "dev:signed-in": "scripts/dev-signed-in.sh",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint src convex tests scripts/check-offline-shell.ts playwright.config.ts",
-    "lint:sodium": "eslint -c sodium.eslint.config.mjs src",
+    "lint": "eslint --max-warnings 0 src convex tests scripts/check-offline-shell.ts playwright.config.ts",
+    "lint:sodium": "eslint --max-warnings 0 -c sodium.eslint.config.mjs src",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
     "test:unit": "vitest run"
