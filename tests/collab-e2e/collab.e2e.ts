@@ -1,4 +1,4 @@
-import { devices, expect, test, type APIRequestContext, type Browser, type Locator, type Page } from "@playwright/test";
+import { devices, expect, test, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1071,6 +1071,90 @@ test("removing an open connected note that another device deleted leaves it rest
   await expect(page.getByText("Trash is empty")).toBeVisible();
   await notes.filter({ hasText: "Reading list" }).click();
   await expect(liveEditor(page)).toContainText("still in the account");
+});
+
+/* Type at the end of the open connected note while offline, so the account never receives it. */
+async function typeUnsent(page: Page, context: BrowserContext, text: string) {
+  await context.setOffline(true);
+  await liveEditor(page).click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("G");
+  await page.keyboard.press("A");
+  await page.keyboard.type(text, { delay: 20 });
+  await page.keyboard.press("Escape");
+  await expect(sharingStatus(page)).toHaveText("Offline · saved on this device");
+}
+
+/* Back online, the open note learns another device deleted it and keeps what it hadn't sent as Kept text. */
+async function learnDeletedWithKeptText(page: Page, context: BrowserContext) {
+  await context.setOffline(false);
+  const notice = page.getByRole("alert").filter({ hasText: "Note deleted" });
+  await expect(notice).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Monotes kept some text")).toBeVisible();
+  return notice;
+}
+
+test("removing an open connected note in the account's Trash keeps this device's Kept text, which comes back with the note", async ({ page, context, browser }, testInfo) => {
+  const email = await openConnectedNote(page, "removed-kept", "Trip plan\nsent to the account");
+  await typeUnsent(page, context, " and typed offline");
+  await deleteOnAnotherDevice(browser, email, "Trip plan", false);
+  const notice = await learnDeletedWithKeptText(page, context);
+
+  await notice.getByRole("button", { name: "Remove from this device" }).click();
+  await expect(page.getByText("Moved this device’s copy of “Trip plan” to Trash, with its Kept text.")).toBeVisible();
+  await capture(page, testInfo, "remove-kept-text-toast");
+  await expect(page).toHaveURL(/\/$/);
+
+  // The account's Trash holds the note; this device's Trash holds its copy, with the Kept text the account lacks.
+  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  const trashed = page.getByRole("list", { name: "Deleted notes" }).getByRole("listitem");
+  await expect(trashed).toHaveCount(2);
+  const inAccount = trashed.filter({ hasText: "Connected" });
+  const deviceCopy = trashed.filter({ hasText: "This device’s copy, with its Kept text" });
+  await expect(inAccount).toContainText("Trip plan");
+  await expect(deviceCopy).toContainText("Trip plan");
+  await expect(deviceCopy).toContainText("Local only");
+  await capture(page, testInfo, "trash-note-and-device-copy");
+
+  // Restoring the account's note brings this device's Kept text back with it.
+  await inAccount.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("This device’s Kept text came back with it.")).toBeVisible();
+  await expect(page.getByText("Trash is empty")).toBeVisible();
+  await page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: "Trip plan" }).click();
+  await expect(liveEditor(page)).toContainText("sent to the account");
+  await page.getByRole("button", { name: "Review Kept text" }).click();
+  await expect(page.getByRole("dialog", { name: "Kept text", exact: true })).toContainText("sent to the account and typed offline");
+});
+
+test("deleting a connected note in the account's Trash keeps this device's copy with its Kept text, restorable on its own", async ({ page, context, browser }, testInfo) => {
+  const email = await openConnectedNote(page, "deleted-kept", "Packing list\nsent to the account");
+  await typeUnsent(page, context, " and typed offline");
+  await deleteOnAnotherDevice(browser, email, "Packing list", false);
+  await learnDeletedWithKeptText(page, context);
+
+  const notes = page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem");
+  const row = notes.filter({ hasText: "Packing list" });
+  await row.hover();
+  await row.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("alertdialog", { name: "Delete “Packing list”?" }).getByRole("button", { name: "Delete note" }).click();
+  await expect(page.getByText("Moved “Packing list” to Trash. This device’s copy is there too, with its Kept text.")).toBeVisible();
+  await capture(page, testInfo, "delete-kept-text-toast");
+  await expect(row).toHaveCount(0);
+
+  // This device's copy comes back as a Local only note of its own; the account's note stays in its Trash.
+  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  const trashed = page.getByRole("list", { name: "Deleted notes" }).getByRole("listitem");
+  await expect(trashed).toHaveCount(2);
+  await trashed.filter({ hasText: "This device’s copy, with its Kept text" }).getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Restored this device’s copy of “Packing list” as a Local only note.")).toBeVisible();
+  await expect(trashed).toHaveCount(1);
+  await expect(trashed.first()).toContainText("Connected");
+  await notes.filter({ hasText: "Packing list" }).click();
+  await expect(editor(page)).toContainText("sent to the account");
+  await expect(syncStatus(page)).toHaveText("Local only");
+  await page.getByRole("button", { name: "Review Kept text" }).click();
+  await expect(page.getByRole("dialog", { name: "Kept text", exact: true })).toContainText("sent to the account and typed offline");
 });
 
 test("deleting the account signs out, keeps this device's notes as Local only, and signing in again starts empty", async ({ page }, testInfo) => {

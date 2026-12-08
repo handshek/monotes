@@ -99,6 +99,14 @@ describe("trashEntries", () => {
     ]);
   });
 
+  it("marks this device's copy of a note the account's Trash also holds", () => {
+    const copy: TrashedNote = { ...device[0], id: "c", note: note("c", { content: "# Plan\nthis device" }), alsoInAccount: true };
+    expect(trashEntries(A, [copy], cloud(A), 100).filter((entry) => entry.id === "c")).toEqual([
+      { id: "c", title: "Plan", place: "connected", deletedAt: 30, purgeAt: 1_000 },
+      { id: "c", title: "Plan", place: "device", deletedAt: 20, purgeAt: 1_000, alsoInAccount: true },
+    ]);
+  });
+
   it("never lists one account's Trash in another owner's space", () => {
     expect(trashEntries("user_b", device, cloud(A), 100).map((entry) => entry.id)).toEqual(["d"]);
     expect(trashEntries(LOCAL_OWNER, device, undefined, 100).map((entry) => entry.id)).toEqual(["d"]);
@@ -119,8 +127,6 @@ describe("NoteTrash", () => {
     it("forgets a Synced note's copy on this device only once the account has it in its Trash", async () => {
       const db = getDB();
       await db.notes.add(note("a"));
-      await db.recoveries.add({ noteId: "a", text: "kept", reason: "unmerged", createdAt: 1 });
-      await db.pendingUploads.put({ noteId: "a", clock: 2 });
       let heldDuringRemove: string[] = [];
       const remove = account.remove;
       account.remove = async (noteId) => {
@@ -135,9 +141,35 @@ describe("NoteTrash", () => {
       expect(heldDuringRemove).toEqual(["a"]);
       expect(account.calls).toEqual(["remove a"]);
       expect(await db.notes.get("a")).toBeUndefined();
-      expect(await db.recoveries.count()).toBe(0);
-      expect(await db.pendingUploads.count()).toBe(0);
       expect(await listLocalTrash(A)).toEqual([]);
+    });
+
+    it("keeps this device's copy in its Trash when it holds Kept text the account's Trash lacks", async () => {
+      const db = getDB();
+      await db.notes.add(note("a", { content: "# Plan\nin the account", cloudRevision: 4 }));
+      await db.recoveries.add({ noteId: "a", text: "kept", reason: "unmerged", createdAt: 1 });
+
+      expect(await trash.moveToTrash({ id: "a", title: "Plan", place: "account", here: true })).toBe("both");
+
+      expect(account.calls).toEqual(["remove a"]);
+      expect(await db.notes.get("a")).toBeUndefined();
+      expect(await db.recoveries.count()).toBe(0);
+      const [entry] = await listLocalTrash(A);
+      expect(entry).toMatchObject({ id: "a", owner: A, alsoInAccount: true, kept: [{ noteId: "a", text: "kept" }] });
+      expect(entry.note).toMatchObject({ content: "# Plan\nin the account", cloudStatus: "local" });
+      expect(entry.note.cloudRevision).toBeUndefined();
+    });
+
+    it("keeps this device's copy in its Trash when its text hadn't been uploaded yet", async () => {
+      const db = getDB();
+      await db.notes.add(note("a", { content: "# Plan\ntyped just now", cloudRevision: 4 }));
+      await db.pendingUploads.put({ noteId: "a", clock: 2 });
+
+      expect(await trash.moveToTrash({ id: "a", title: "Plan", place: "account", here: true })).toBe("both");
+
+      expect(await db.pendingUploads.count()).toBe(0);
+      const [entry] = await listLocalTrash(A);
+      expect(entry.kept).toMatchObject([{ noteId: "a", text: "# Plan\ntyped just now", reason: "unsent" }]);
     });
 
     it("moves a Synced note whose account copy is already gone to this device's Trash, as a Local only note", async () => {
@@ -157,7 +189,7 @@ describe("NoteTrash", () => {
       expect(entry.note.cloudRevision).toBeUndefined();
 
       // Undo puts it back as a Local only note, so it isn't uploaded into a tombstone.
-      expect(await trash.restore({ id: "a", place: "device" })).toEqual({ status: "restored", connected: false });
+      expect(await trash.restore({ id: "a", place: "device" })).toEqual({ status: "restored", id: "a", connected: false, keptText: true });
       expect(await db.notes.get("a")).toMatchObject({ content: "# Plan\nonly here", cloudStatus: "local" });
       expect(await db.recoveries.count()).toBe(1);
     });
@@ -272,20 +304,54 @@ describe("NoteTrash", () => {
       expect(entry.kept.map((kept) => kept.text)).toEqual(["# Plan\nsent and typed", "# Plan\nsent and unsent"]);
 
       // Undo puts it back as a Local only note, with its Kept text.
-      expect(await trash.restore({ id: "c", place: "device" })).toEqual({ status: "restored", connected: false });
+      expect(await trash.restore({ id: "c", place: "device" })).toEqual({ status: "restored", id: "c", connected: false, keptText: true });
       expect(await db.notes.get("c")).toMatchObject({ content: "# Plan\nsent", cloudStatus: "local" });
       expect(await db.recoveries.count()).toBe(2);
     });
 
-    it("forgets the copy when the note waits in the account's Trash", async () => {
+    it("forgets the copy when the note waits in the account's Trash and this device kept nothing", async () => {
       const db = getDB();
-      await deletedElsewhere();
+      await db.notes.add(note("c", { content: "# Plan\nsent", collab: { epoch: "e1" } }));
 
       expect(await trash.removeDeletedCopy({ id: "c", title: "Plan" })).toBe("account");
 
       expect(await db.notes.get("c")).toBeUndefined();
-      expect(await db.collabClients.count()).toBe(0);
       expect(await listLocalTrash(A)).toEqual([]);
+    });
+
+    it("keeps the copy's Kept text and unsent text in this device's Trash when the note waits in the account's", async () => {
+      const db = getDB();
+      await deletedElsewhere();
+
+      expect(await trash.removeDeletedCopy({ id: "c", title: "Plan" })).toBe("both");
+
+      expect(await db.notes.get("c")).toBeUndefined();
+      expect(await db.collabClients.count()).toBe(0);
+      expect(await db.recoveries.count()).toBe(0);
+      const [entry] = await listLocalTrash(A);
+      expect(entry).toMatchObject({ id: "c", alsoInAccount: true });
+      expect(entry.note.collab).toBeUndefined();
+      expect(entry.kept.map((kept) => kept.text)).toEqual(["# Plan\nsent and typed", "# Plan\nsent and unsent"]);
+    });
+
+    it("keeps unsent text that matches the copy's own text, since the account never received it", async () => {
+      const db = getDB();
+      await db.notes.add(note("c", { content: "# Plan\nsent and unsent", collab: { epoch: "e1" } }));
+      await db.collabClients.put({
+        noteId: "c",
+        clientId: "tab",
+        epoch: "e1",
+        version: 3,
+        text: "# Plan\nsent",
+        confirmedSeq: 0,
+        unconfirmed: [{ seq: 1, changes: JSON.stringify([11, [0, " and unsent"]]) }],
+        updatedAt: 1,
+      });
+
+      expect(await trash.removeDeletedCopy({ id: "c", title: "Plan" })).toBe("both");
+
+      const [entry] = await listLocalTrash(A);
+      expect(entry.kept).toMatchObject([{ noteId: "c", text: "# Plan\nsent and unsent", reason: "unsent" }]);
     });
 
     it("keeps the copy offline, before the account is asked", async () => {
@@ -320,15 +386,70 @@ describe("NoteTrash", () => {
     it("puts a Local only note back from this device's Trash", async () => {
       await getDB().notes.add(note("a", { cloudStatus: "local" }));
       await trash.moveToTrash({ id: "a", title: "a", place: "device" });
-      expect(await trash.restore({ id: "a", place: "device" })).toEqual({ status: "restored", connected: false });
+      expect(await trash.restore({ id: "a", place: "device" })).toEqual({ status: "restored", id: "a", connected: false, keptText: false });
       expect(await getDB().notes.get("a")).toBeDefined();
       expect(await trash.restore({ id: "a", place: "device" })).toEqual({ status: "failed" });
     });
 
     it("says whether a note restored in the account comes back connected", async () => {
       account.connected = true;
-      expect(await trash.restore({ id: "c", place: "connected" })).toEqual({ status: "restored", connected: true });
+      expect(await trash.restore({ id: "c", place: "connected" })).toEqual({
+        status: "restored",
+        id: "c",
+        connected: true,
+        keptText: false,
+      });
       expect(account.calls).toEqual(["restore c"]);
+    });
+
+    it("brings this device's Kept text back with a note restored from the account's Trash", async () => {
+      const db = getDB();
+      await db.notes.add(note("c", { content: "# Plan\nsent", collab: { epoch: "e1" } }));
+      await db.recoveries.add({ noteId: "c", text: "# Plan\nsent and typed", reason: "deleted", createdAt: 1 });
+      await trash.removeDeletedCopy({ id: "c", title: "Plan" });
+      account.connected = true;
+
+      expect(await trash.restore({ id: "c", place: "connected" })).toEqual({
+        status: "restored",
+        id: "c",
+        connected: true,
+        keptText: true,
+      });
+
+      // The copy's Kept text waits for the note to open on this device; its Trash entry is gone.
+      expect(await listLocalTrash(A)).toEqual([]);
+      expect(await db.recoveries.where("noteId").equals("c").toArray()).toMatchObject([
+        { noteId: "c", text: "# Plan\nsent and typed", reason: "deleted" },
+      ]);
+    });
+
+    it("leaves this device's copy in its Trash when the account can't restore the note", async () => {
+      const db = getDB();
+      await db.notes.add(note("a"));
+      await db.recoveries.add({ noteId: "a", text: "kept", reason: "unmerged", createdAt: 1 });
+      await trash.moveToTrash({ id: "a", title: "Plan", place: "account", here: true });
+      account.answer = "missing";
+
+      expect(await trash.restore({ id: "a", place: "account" })).toEqual({ status: "failed" });
+      expect((await listLocalTrash(A)).map((entry) => entry.id)).toEqual(["a"]);
+      expect(await db.recoveries.count()).toBe(0);
+    });
+
+    it("restores this device's copy as a separate Local only note, so it never hides the account's note", async () => {
+      const db = getDB();
+      await db.notes.add(note("a", { content: "# Plan\nthis device" }));
+      await db.recoveries.add({ noteId: "a", text: "kept", reason: "unmerged", createdAt: 1 });
+      await trash.moveToTrash({ id: "a", title: "Plan", place: "account", here: true });
+
+      const result = await trash.restore({ id: "a", place: "device" });
+
+      expect(result).toMatchObject({ status: "restored", connected: false, keptText: true });
+      const id = result.status === "restored" ? result.id : "";
+      expect(id).not.toBe("a");
+      expect(await db.notes.get("a")).toBeUndefined();
+      expect(await db.notes.get(id)).toMatchObject({ id, owner: A, content: "# Plan\nthis device", cloudStatus: "local" });
+      expect(await db.recoveries.toArray()).toMatchObject([{ noteId: id, text: "kept" }]);
+      expect(await listLocalTrash(A)).toEqual([]);
     });
 
     it("tells an ended session apart from any other failure", async () => {

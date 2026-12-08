@@ -69,9 +69,13 @@ export default function TrashPage() {
       toast.fail(`Couldn’t restore “${entry.title}”. Try again.`);
       return;
     }
-    toast.success(`Restored “${entry.title}”.`, {
-      description: result.connected ? "Agents need access granted again from the note’s Agent access menu." : undefined,
-      action: { label: "Open", onClick: () => router.push(`/${entry.id}`) },
+    const description = [
+      result.connected && "Agents need access granted again from the note’s Agent access menu.",
+      entry.place !== "device" && result.keptText && "This device’s Kept text came back with it.",
+    ].filter(Boolean);
+    toast.success(entry.alsoInAccount ? `Restored this device’s copy of “${entry.title}” as a Local only note.` : `Restored “${entry.title}”.`, {
+      description: description.length ? description.join(" ") : undefined,
+      action: { label: "Open", onClick: () => router.push(`/${result.id}`) },
     });
   };
 
@@ -119,6 +123,9 @@ export default function TrashPage() {
                             Deleted {date(entry.deletedAt)} · erased {date(entry.purgeAt)}
                           </span>
                         </div>
+                        {entry.alsoInAccount && (
+                          <div className="type-caption text-text-2">This device’s copy, with its Kept text</div>
+                        )}
                       </div>
                       <div data-slot="trash-actions" className="flex shrink-0 gap-2">
                         <Button size="sm" variant="secondary" onClick={() => void restore(entry)}>
@@ -150,7 +157,9 @@ export default function TrashPage() {
           </DialogHeader>
           <DialogBody>
             <DialogDescription>
-              {erasing?.place === "device"
+              {erasing?.alsoInAccount
+                ? "Monotes erases this device’s copy and its Kept text now. The note in your account’s Trash isn’t affected. This can’t be undone."
+                : erasing?.place === "device"
                 ? "Monotes erases it from this device now, with any Kept text. This can’t be undone."
                 : "Monotes erases it and its history from your account now. A device that already has a copy keeps it, as Local only. This can’t be undone."}
             </DialogDescription>

@@ -85,7 +85,8 @@ export interface PendingUpload {
 /*
  * A Local only note deleted on this device, kept with its Kept text until
  * its grace window ends (src/lib/trash.ts). Synced and connected notes go to
- * the account's Trash instead.
+ * the account's Trash instead, unless this device holds text the account
+ * lacks: then this device's copy waits here too (`alsoInAccount`).
  */
 export interface TrashedNote {
   id: string;
@@ -94,6 +95,8 @@ export interface TrashedNote {
   kept: Omit<RecoveryRecord, "id">[];
   deletedAt: number;
   purgeAt: number;
+  /* This device's copy of a note the account's Trash also held when it was deleted. */
+  alsoInAccount?: true;
 }
 
 class MonotesLocalDB extends Dexie {

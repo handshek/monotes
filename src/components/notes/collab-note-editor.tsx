@@ -332,8 +332,9 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
 
   /*
    * The note was deleted on another device. If the account still holds it in
-   * its Trash, this device forgets its copy; if the account's copy is already
-   * erased, this copy is the only one, so it goes to this device's Trash.
+   * its Trash, this device forgets its copy, unless the copy holds Kept text:
+   * then the copy waits in this device's Trash too. If the account's copy is
+   * already erased, this copy is the only one, so it goes to this device's Trash.
    */
   const removeFromDevice = async () => {
     setRemoving(true);
@@ -341,6 +342,9 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
       const target = { id: noteId, title: noteTitle((await getNote(noteId))?.content ?? fallbackText), place: "connected" as const };
       const trashedTo = await trash.removeDeletedCopy(target);
       if (trashedTo === "device") toastTrashed(target, trashedTo);
+      if (trashedTo === "both") {
+        toast(`Moved this device’s copy of “${target.title}” to Trash, with its Kept text.`, { id: `note-deleted-${noteId}` });
+      }
       router.push("/");
     } catch (error) {
       toast.fail(error instanceof Error ? error.message : "Couldn’t remove this note from this device. Try again.");
