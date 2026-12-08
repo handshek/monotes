@@ -115,4 +115,26 @@ body {
     min-width: var(--touch-target);
     min-height: var(--touch-target);
   }
+
+  /* So do the buttons that close a dialog or a sheet, and Trash's Restore beside Delete forever, where a near
+     miss does something else. */
+  [data-slot="trash-actions"] [data-slot="button"] {
+    min-height: var(--touch-target);
+  }
+  :is([data-slot="dialog-close-button"], [data-slot="sheet-close-button"]) {
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+  }
+}
+
+/* The sidebar's rows and each row's options grow too: a miss on the options opens the note. Not on a phone turned
+   sideways, where the docked sidebar is too short to spend the height: taller rows would push the notes out of
+   sight under New Note, Search and Trash. */
+@media (pointer: coarse) and (min-height: 500px) {
+  [data-sidebar="sidebar"] :is([data-slot="button"], [data-slot="dropdown-menu-trigger"], [data-slot="item"]) {
+    min-height: var(--touch-target);
+  }
+  [data-sidebar="sidebar"] :is([data-slot="sidebar-header"] [data-slot="button"], [data-slot="dropdown-menu-trigger"]) {
+    min-width: var(--touch-target);
+  }
 }
