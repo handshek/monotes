@@ -1,5 +1,6 @@
 "use client";
 
+import { noteFocusTarget } from "@/lib/editor-focus";
 import {
   Dialog,
   DialogAction,
@@ -32,7 +33,7 @@ export default function StopSyncDialog({ open, onOpenChange, noteId }: StopSyncD
 
   return (
     <Dialog role="alertdialog" open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="sm">
+      <DialogContent size="sm" finalFocus={noteFocusTarget}>
         <DialogHeader>
           <DialogTitle>Stop syncing this note?</DialogTitle>
         </DialogHeader>

@@ -12,10 +12,10 @@ import { Compartment, EditorSelection, EditorState, Transaction } from "@codemir
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { basicSetup } from "@uiw/codemirror-extensions-basic-setup";
 import { startInsertWhenEmpty, vimWithMode, type VimMode } from "@/lib/vim-mode";
-import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
+import { commandLineAt, editorThemeExtensions, notePlaceholder } from "./notes-theme";
 import { clickableLinks } from "./clickable-links";
 import { escapeThenTabLeaves, TAB_FOCUS_HINT, TAB_FOCUS_HINT_ID } from "@/lib/editor-tab-focus";
-import NotesMetadataBar from "./notes-metadata-bar";
+import NoteLayout from "./note-layout";
 import RecoveryNotice from "./recovery-notice";
 import WelcomeDialog from "./welcome-dialog";
 import NotePreview from "./note-preview";
@@ -92,6 +92,8 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
   const { registerSync, unregisterSync } = useNoteSync();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  // Where the layout keeps Vim's command line; on the page before the editor is made.
+  const commandLineRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<CollabSession | null>(null);
   const settingsRef = useRef(settings);
   const typedRef = useRef(typed);
@@ -146,7 +148,13 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
 
   useVimCommands(settings.vimMode, settings.vimCommands, handleSave);
 
-  const focusEditor = useCallback(() => viewRef.current?.focus(), []);
+  // Back from the preview, the note is where the cursor is: the page lost its place while the editor was hidden.
+  const focusEditor = useCallback(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.focus();
+    view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "center" }) });
+  }, []);
   const preview = useNotePreview({ noteId, focusEditor, save: handleSave });
   // The preview follows the shared text, agent edits included, while it is open. Read before paint, so it
   // never shows empty, and again when live editing reopens with a new editor.
@@ -226,6 +234,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
             readOnly.of(EditorState.readOnly.of(false)),
             collab({ startVersion: opened.version, clientID: opened.clientId }),
             agentMarks(),
+            commandLineAt(commandLineRef.current),
             EditorView.updateListener.of((update) => {
               session?.handleUpdate(update);
               if (update.docChanged && previewOpenRef.current) setPreviewText(update.state.doc.toString());
@@ -323,21 +332,21 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
 
   return (
     <div
-      className="editor-shell text-(length:--editor-font-size)"
+      className="editor-shell flex flex-1 flex-col text-(length:--editor-font-size)"
       style={{ "--editor-font-size": `${settings.fontSize}px` } as CSSProperties}
     >
       <WelcomeDialog />
       <p id={TAB_FOCUS_HINT_ID} className="sr-only">{TAB_FOCUS_HINT}</p>
-      <div className="py-12">
-        <NotesMetadataBar
-          lastEdited={lastEdited}
-          cloudStatus="synced"
-          noteId={noteId}
-          connected={{ status, epoch, flushForRestore, stopLiveEditing }}
-          preview={preview}
-          vimMode={settings.vimMode ? vimMode : undefined}
-          saveFailed={Boolean(status?.storageError)}
-        />
+      <NoteLayout
+        commandLine={commandLineRef}
+        lastEdited={lastEdited}
+        cloudStatus="synced"
+        noteId={noteId}
+        connected={{ status, epoch, flushForRestore, stopLiveEditing }}
+        preview={preview}
+        vimMode={settings.vimMode ? vimMode : undefined}
+        saveFailed={Boolean(status?.storageError)}
+      >
         {status?.storageError && (
           <Alert status="fail" className={alertClass}>
             <AlertTitle>Not saved</AlertTitle>
@@ -448,7 +457,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
         )}
         {preview.open && <NotePreview text={previewText} />}
         <div ref={containerRef} className={preview.open ? "cm-container hidden" : "cm-container"} />
-      </div>
+      </NoteLayout>
     </div>
   );
 }

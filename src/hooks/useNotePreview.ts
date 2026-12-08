@@ -1,22 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Vim } from "@replit/codemirror-vim";
+import { noteShortcut } from "@/lib/note-actions";
 
-type ShortcutKey = Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & {
-  getModifierState?: (key: string) => boolean;
-};
-
-/*
- * Cmd+Option+P on macOS, Ctrl+Alt+P elsewhere. Cmd/Ctrl+Shift+P opens a private window in Firefox and Edge.
- * Matched by key position, since Option+P types "π"; AltGr, which some layouts use to type characters, is left alone.
- */
-export function isPreviewShortcut(event: ShortcutKey) {
-  return (
-    event.code === "KeyP" &&
-    (event.metaKey || event.ctrlKey) &&
-    event.altKey &&
-    !event.shiftKey &&
-    !event.getModifierState?.("AltGraph")
-  );
+/* Cmd+Option+P on macOS, Ctrl+Alt+P elsewhere; see NOTE_SHORTCUTS. */
+export function isPreviewShortcut(event: Parameters<typeof noteShortcut>[0]) {
+  return noteShortcut(event) === "preview";
 }
 
 const OPEN_DIALOG = ':is([role="dialog"], [role="alertdialog"]):is([data-state="open"], [data-open]):not([data-sidebar="sidebar"])';

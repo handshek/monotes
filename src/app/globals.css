@@ -111,7 +111,7 @@ body {
   /* The top bar's and the status bar's controls grow to a fingertip on
      touch; a mouse keeps Sodium's density. */
   [data-slot="sidebar-inset"] nav [data-slot="button"],
-  [data-slot="note-status-bar"] [data-slot="button"] {
+  [data-slot="note-status-bar"] :is([data-slot="button"], button) {
     min-width: var(--touch-target);
     min-height: var(--touch-target);
   }

@@ -40,14 +40,22 @@ export function QuietChromeProvider({ children }: { children: ReactNode }) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Tab" || event.key === "Escape") reveal();
     };
+    // A browser may report a move when the page shifts under a resting pointer, as it does while someone types.
+    // Only a pointer that went somewhere counts.
+    let at: { x: number; y: number } | null = null;
+    const onMouseMove = (event: MouseEvent) => {
+      const moved = !at || at.x !== event.screenX || at.y !== event.screenY;
+      at = { x: event.screenX, y: event.screenY };
+      if (moved) reveal();
+    };
     // Capture sees Escape even when Vim keeps it.
     const options = { capture: true, passive: true };
-    document.addEventListener("mousemove", reveal, options);
+    document.addEventListener("mousemove", onMouseMove, options);
     document.addEventListener("touchstart", reveal, options);
     document.addEventListener("keydown", onKeyDown, options);
     return () => {
       clearTimeout(timer.current);
-      document.removeEventListener("mousemove", reveal, options);
+      document.removeEventListener("mousemove", onMouseMove, options);
       document.removeEventListener("touchstart", reveal, options);
       document.removeEventListener("keydown", onKeyDown, options);
     };

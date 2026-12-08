@@ -6,7 +6,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { EditorView, keymap } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { toast } from "@/components/sodium/ui/toast";
-import { editorThemeExtensions, notePlaceholder } from "./notes-theme";
+import { commandLineAt, editorThemeExtensions, notePlaceholder } from "./notes-theme";
 import { clickableLinks } from "./clickable-links";
 import { Unauthenticated } from "convex/react";
 import Link from "next/link";
@@ -19,7 +19,7 @@ import { useUploadQueue, useUploadStatus } from "@/contexts/upload-queue-context
 import { keepCursorOnCloudText } from "@/lib/cloud-text-extension";
 import { escapeThenTabLeaves, TAB_FOCUS_HINT, TAB_FOCUS_HINT_ID } from "@/lib/editor-tab-focus";
 import { startInsertWhenEmpty, vimWithMode, type VimMode } from "@/lib/vim-mode";
-import NotesMetadataBar from "./notes-metadata-bar";
+import NoteLayout from "./note-layout";
 import RecoveryNotice from "./recovery-notice";
 import WelcomeDialog from "./welcome-dialog";
 import NotePreview from "./note-preview";
@@ -44,6 +44,8 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
   const { typed } = useQuietChrome();
   const viewRef = useRef<EditorView | null>(null);
   const [vimMode, setVimMode] = useState<VimMode>("normal");
+  // Where the layout keeps Vim's command line: known once the layout is on the page.
+  const [commandLine, setCommandLine] = useState<HTMLDivElement | null>(null);
 
   // The text is safe once it's on this device, so saving never waits on the cloud.
   const saveAndSync = useCallback(async () => {
@@ -82,7 +84,13 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
   }, [saveAndSync, showUpdatedNotice]);
 
   useVimCommands(settings.vimMode, settings.vimCommands, handleSave);
-  const focusEditor = useCallback(() => viewRef.current?.focus(), []);
+  // Back from the preview, the note is where the cursor is: the page lost its place while the editor was hidden.
+  const focusEditor = useCallback(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.focus();
+    view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "center" }) });
+  }, []);
   const preview = useNotePreview({ noteId: id, focusEditor, save: handleSave });
 
   // Built in the browser only: the placeholder is a DOM element (see notePlaceholder).
@@ -107,10 +115,10 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
       exts.push(...vimWithMode(setVimMode));
     }
     // After Vim, whose pending keys it reports.
-    exts.push(editorInfo());
+    exts.push(editorInfo(), commandLineAt(commandLine));
 
     return exts;
-  }, [handleSave, settings.vimMode, settings.tabSize]);
+  }, [handleSave, settings.vimMode, settings.tabSize, commandLine]);
 
   if (note === null) {
     return (
@@ -145,22 +153,22 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
 
   return (
     <div
-      className="editor-shell text-(length:--editor-font-size)"
+      className="editor-shell flex flex-1 flex-col text-(length:--editor-font-size)"
       style={{ "--editor-font-size": `${settings.fontSize}px` } as CSSProperties}
     >
       <WelcomeDialog />
       <p id={TAB_FOCUS_HINT_ID} className="sr-only">{TAB_FOCUS_HINT}</p>
-      <div className="py-12">
-        <NotesMetadataBar
-          lastEdited={note?.updatedAt}
-          cloudStatus={note?.cloudStatus}
-          uploadStatus={uploadStatus}
-          noteId={noteId}
-          prepareConnect={prepareConnect}
-          preview={preview}
-          vimMode={settings.vimMode ? vimMode : undefined}
-          saveFailed={Boolean(saveError)}
-        />
+      <NoteLayout
+        commandLine={setCommandLine}
+        lastEdited={note?.updatedAt}
+        cloudStatus={note?.cloudStatus}
+        uploadStatus={uploadStatus}
+        noteId={noteId}
+        prepareConnect={prepareConnect}
+        preview={preview}
+        vimMode={settings.vimMode ? vimMode : undefined}
+        saveFailed={Boolean(saveError)}
+      >
         {saveError && (
           <Alert status="fail" className="mb-4">
             <AlertTitle>Not saved</AlertTitle>
@@ -200,7 +208,7 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
             startInsertWhenEmpty(view);
           }}
         />
-      </div>
+      </NoteLayout>
     </div>
   );
 }

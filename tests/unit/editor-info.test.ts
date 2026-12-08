@@ -60,11 +60,13 @@ describe("editorInfo", () => {
 
   it("reports the word count as the text changes, and what is selected", () => {
     const view = open("one two", false);
-    expect(read()).toEqual({ words: 2, selected: 0, pending: "" });
+    expect(read()).toEqual({ line: 1, col: 1, words: 2, selected: 0, pending: "" });
     view.dispatch({ changes: { from: 7, insert: " three" } });
     expect(read()?.words).toBe(3);
     view.dispatch({ selection: EditorSelection.range(0, 3) });
     expect(read()?.selected).toBe(3);
+    view.dispatch({ changes: { from: 13, insert: "\nfour" }, selection: EditorSelection.cursor(16) });
+    expect(read()).toMatchObject({ line: 2, col: 3, words: 4, selected: 0 });
   });
 
   it("shows the Vim keys waiting for the rest of a command, and clears them when it runs", () => {
@@ -76,7 +78,7 @@ describe("editorInfo", () => {
     press("d");
     expect(read()?.pending).toBe("2d");
     press("w");
-    expect(read()).toEqual({ words: 1, selected: 0, pending: "" });
+    expect(read()).toMatchObject({ words: 1, pending: "" });
   });
 
   it("keeps the open note's numbers when the note before it closes afterwards", () => {

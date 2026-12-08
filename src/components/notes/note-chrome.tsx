@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { noteFocusTarget } from "@/lib/editor-focus";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useConvexAuth } from "convex/react";
 import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import { useNoteExCommands } from "@/hooks/useNoteExCommands";
@@ -20,6 +21,7 @@ import {
 import { toast } from "@/components/sodium/ui/toast";
 import AgentAccessDialog, { REOPEN_KEY } from "@/components/agents/agent-access-dialog";
 import NoteHistoryDialog, { type RestoreReadiness } from "./note-history-dialog";
+import { noteShortcut, publishNoteActions, type NoteAction } from "@/lib/note-actions";
 import { SYNC_ACTION_LABEL, syncState, VIM_MODE_LABEL, type SyncState } from "@/lib/note-status";
 import type { SessionStatus } from "@/lib/collab/session";
 import type { UploadStatus } from "@/lib/upload-queue";
@@ -58,6 +60,8 @@ export interface NoteChrome {
   /* Only connected notes keep changes. */
   openChanges: (() => void) | null;
   openAgentAccess: (() => void) | null;
+  /* The actions this note offers now, in the order a row of buttons shows them. */
+  actions: NoteAction[];
   /* Whether Vim is on, so the chrome can name the Ex commands. */
   vim: boolean;
   /* The dialogs the actions open; render once. */
@@ -82,9 +86,12 @@ function clearReopenRequest(noteId: string) {
   }
 }
 
+const OPEN_DIALOG = ':is([role="dialog"], [role="alertdialog"]):is([data-state="open"], [data-open]):not([data-sidebar="sidebar"])';
+
 /*
- * The note's states and actions, with the dialogs the actions open and the Ex commands that reach them:
- * :changes, :agents and :sync, beside :prev and :w.
+ * The note's states and actions, with the dialogs the actions open. Every action has three ways in that no layout
+ * has to provide: a Cmd/Ctrl+Alt shortcut, an Ex command (:prev, :changes, :agents, :sync) and a row in the
+ * Cmd/Ctrl+K palette.
  */
 export function useNoteChrome({
   lastEdited,
@@ -124,7 +131,8 @@ export function useNoteChrome({
   const openChanges = noteId && connected ? () => setHistoryOpen(true) : null;
   const openAgentAccess = noteId ? () => setAgentAccessOpen(true) : null;
 
-  useNoteExCommands(vimMode !== undefined, {
+  // An action that doesn't apply to this note says why, however it was asked for.
+  const commands = {
     changes: () => {
       if (openChanges) openChanges();
       else toast("Changes are kept for connected notes. Connect this note from Agent access.");
@@ -134,7 +142,53 @@ export function useNoteChrome({
       if (runSync) runSync();
       else if (connected) toast("A connected note syncs as you type.");
     },
+  };
+  useNoteExCommands(vimMode !== undefined, commands);
+
+  // The shortcuts work from anywhere on the page, the preview included. The preview's own is in useNotePreview.
+  const latest = useRef(commands);
+  useEffect(() => {
+    latest.current = commands;
   });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented || event.repeat) return;
+      const id = noteShortcut(event);
+      if (!id || id === "preview" || document.querySelector(OPEN_DIALOG)) return;
+      event.preventDefault();
+      latest.current[id]();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const syncLabel = state.action && runSync ? SYNC_ACTION_LABEL[state.action] : null;
+  const actions: NoteAction[] = [];
+  if (preview) {
+    actions.push({ id: "preview", label: preview.open ? "Back to editing" : "Preview Markdown", run: preview.toggle, pressed: preview.open });
+  }
+  if (openChanges) actions.push({ id: "changes", label: "Show changes", run: openChanges });
+  if (openAgentAccess) actions.push({ id: "agents", label: "Open Agent access", run: openAgentAccess });
+  if (runSync && syncLabel) actions.push({ id: "sync", label: syncLabel, run: runSync });
+
+  // The palette lists what the open note offers. Only the labels change what it shows; the handlers are read fresh.
+  const actionsRef = useRef(actions);
+  useEffect(() => {
+    actionsRef.current = actions;
+  });
+  const listed = actions.map((action) => `${action.id}:${action.label}`).join("|");
+  const published = useMemo(
+    () =>
+      listed.split("|").filter(Boolean).map((entry): NoteAction => {
+        const [id, label] = entry.split(":") as [NoteAction["id"], string];
+        return { id, label, run: () => actionsRef.current.find((action) => action.id === id)?.run() };
+      }),
+    [listed],
+  );
+  useEffect(() => {
+    publishNoteActions(published);
+    return () => publishNoteActions([]);
+  }, [published]);
 
   const dialogs = (
     <>
@@ -161,7 +215,7 @@ export function useNoteChrome({
       {noteId && <SyncModal open={syncModalOpen} onOpenChange={setSyncModalOpen} noteId={noteId} />}
 
       <Dialog open={authModalOpen} onOpenChange={setAuthModalOpen}>
-        <DialogContent size="sm">
+        <DialogContent size="sm" finalFocus={noteFocusTarget}>
           <DialogHeader>
             <DialogTitle>Sign in to sync</DialogTitle>
           </DialogHeader>
@@ -187,12 +241,13 @@ export function useNoteChrome({
       : vimMode
         ? { name: "Vim mode", label: VIM_MODE_LABEL[vimMode] }
         : null,
-    sync: { ...state, actionLabel: state.action && runSync ? SYNC_ACTION_LABEL[state.action] : null, run: runSync },
+    sync: { ...state, actionLabel: syncLabel, run: runSync },
     saveFailed,
     lastEdited,
     preview,
     openChanges,
     openAgentAccess,
+    actions,
     vim: vimMode !== undefined,
     dialogs,
   };

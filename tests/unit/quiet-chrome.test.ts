@@ -63,7 +63,7 @@ describe("QuietChromeProvider", () => {
     const events = [
       new KeyboardEvent("keydown", { key: "Escape" }),
       new KeyboardEvent("keydown", { key: "Tab" }),
-      new MouseEvent("mousemove"),
+      new MouseEvent("mousemove", { screenX: 10, screenY: 10 }),
       new Event("touchstart"),
     ];
     for (const event of events) {
@@ -73,6 +73,15 @@ describe("QuietChromeProvider", () => {
       act(() => void document.dispatchEvent(event));
       expect(chrome.quiet).toBe(false);
     }
+  });
+
+  it("ignores a pointer that hasn't gone anywhere, as when the page shifts under it", () => {
+    act(() => void document.dispatchEvent(new MouseEvent("mousemove", { screenX: 40, screenY: 40 })));
+    type();
+    act(() => void document.dispatchEvent(new MouseEvent("mousemove", { screenX: 40, screenY: 40 })));
+    expect(chrome.quiet).toBe(true);
+    act(() => void document.dispatchEvent(new MouseEvent("mousemove", { screenX: 41, screenY: 40 })));
+    expect(chrome.quiet).toBe(false);
   });
 
   it("a reveal cancels the pause, so typing again stays quiet for a full pause", () => {

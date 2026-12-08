@@ -1,5 +1,5 @@
 /*
- * What the note's status line reads from the open editor: how long the note is, how much is selected, and the Vim
+ * What the note's status line reads from the open editor: where the cursor is, how long the note is, how much is selected, and the Vim
  * keys typed so far. One editor is open at a time, so one module store holds it and only the status line re-renders
  * as the cursor moves.
  */
@@ -9,6 +9,9 @@ import type { EditorState, Text } from "@codemirror/state";
 import { getCM } from "@replit/codemirror-vim";
 
 export interface EditorInfo {
+  /* Where the cursor is, counted from 1. */
+  line: number;
+  col: number;
   words: number;
   /* Characters selected, 0 with a bare cursor. */
   selected: number;
@@ -43,8 +46,14 @@ export function countWords(doc: Text | string) {
   return words;
 }
 
-function selected(state: EditorState) {
-  return state.selection.ranges.reduce((total, range) => total + range.to - range.from, 0);
+function cursor(state: EditorState) {
+  const head = state.selection.main.head;
+  const line = state.doc.lineAt(head);
+  return {
+    line: line.number,
+    col: head - line.from + 1,
+    selected: state.selection.ranges.reduce((total, range) => total + range.to - range.from, 0),
+  };
 }
 
 /*
@@ -65,14 +74,12 @@ export function editorInfo() {
     cm?.on("vim-command-done", done);
     const self = {};
     owner = self;
-    publish({ words: countWords(view.state.doc), selected: selected(view.state), pending: "" });
+    publish({ ...cursor(view.state), words: countWords(view.state.doc), pending: "" });
     return {
       update(update: ViewUpdate) {
         if (!update.docChanged && !update.selectionSet) return;
         const words = update.docChanged || !current ? countWords(update.state.doc) : current.words;
-        const chars = selected(update.state);
-        if (current && current.words === words && current.selected === chars) return;
-        publish({ words, selected: chars, pending: current?.pending ?? "" });
+        publish({ ...cursor(update.state), words, pending: current?.pending ?? "" });
       },
       destroy() {
         cm?.off("vim-keypress", pending);

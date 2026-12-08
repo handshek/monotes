@@ -6,11 +6,10 @@ import { Tag } from "@/components/sodium/ui/tag";
 import { Icon, DataBase, Edit, History, Key, Time, View } from "@/components/sodium/icon";
 import { cn } from "@/lib/sodium/utils";
 import { formatExactTime, useRelativeTime } from "@/lib/relative-time";
-import { useNoteChrome, type NoteChromeProps } from "./note-chrome";
+import type { NoteChrome } from "./note-chrome";
 
 /* The bar above a note. What it says and does comes from useNoteChrome; this file is only its layout. */
-export default function NotesMetadataBar({ className = "", ...props }: NoteChromeProps & { className?: string }) {
-  const chrome = useNoteChrome(props);
+export default function NotesMetadataBar({ chrome, className = "" }: { chrome: NoteChrome; className?: string }) {
   const { mode, sync, preview, lastEdited } = chrome;
   const editedAgo = useRelativeTime(lastEdited);
   const status = <Status size="sm" status={sync.tone}>{sync.label}</Status>;
@@ -85,7 +84,6 @@ export default function NotesMetadataBar({ className = "", ...props }: NoteChrom
           </span>
         </div>
       </div>
-      {chrome.dialogs}
     </>
   );
 }

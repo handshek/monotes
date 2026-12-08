@@ -6,6 +6,7 @@ import { notFound, usePathname } from "next/navigation";
 import { isValidSlug } from "@/lib/ids";
 import { useEditorSettings } from "@/contexts/editor-settings-context";
 import { noteColumnStyle } from "@/lib/note-measure";
+import PrototypeSwitcher from "@/components/prototype/prototype-switcher";
 
 export default function Note() {
   // The id comes from the address, not the route params: offline, the service worker serves one
@@ -16,17 +17,20 @@ export default function Note() {
   if (id && !isValidSlug(id)) notFound();
 
   return (
-    <div className="min-h-dvh bg-page p-2 text-text-1">
+    // A column as tall as the window, so a short note's column still reaches the bottom, where Vim's command line
+    // and the note's status sit; they close the page themselves, so it has no padding under them.
+    <div className="flex min-h-dvh flex-col bg-page px-2 pt-2 text-text-1">
       <Navbar />
-      <main className="flex">
+      <main className="flex flex-1">
         {/* The note's width: the setting's measure, in characters of the editor's font. */}
         <section
-          className="mx-auto min-w-0 flex-1"
+          className="mx-auto flex min-w-0 flex-1 flex-col"
           style={noteColumnStyle(settings.measure, settings.fontSize, settings.lineNumbers)}
         >
           {id && <NoteView key={id} noteId={id} />}
         </section>
       </main>
+      <PrototypeSwitcher />
     </div>
   );
 }
