@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, keymap } from "@codemirror/view";
+import { deleteCharForward } from "@codemirror/commands";
 import { getCM, Vim } from "@replit/codemirror-vim";
 import { startInsertWhenEmpty, vimWithMode, type VimMode } from "../../src/lib/vim-mode";
 
@@ -44,5 +45,22 @@ describe("vimWithMode", () => {
     const modes = open("Some text");
     press("v", "<Esc>", "i", "<Esc>", "R", "<Esc>");
     expect(modes).toEqual(["normal", "visual", "normal", "insert", "normal", "replace", "normal"]);
+  });
+
+  it("takes Ctrl-d before a keymap that would delete with it", () => {
+    // On macOS CodeMirror's default keymap binds Ctrl-d to delete the next character, and comes before the note's
+    // own extensions. The key must scroll, as in Vim, and leave the text alone.
+    // jsdom lays nothing out; the motion only needs its measurements to exist.
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    window.scrollBy = () => {};
+    view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({
+        doc: "Kept line.",
+        extensions: [keymap.of([{ key: "Ctrl-d", run: deleteCharForward }]), vimWithMode(() => {})],
+      }),
+    });
+    view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "d", code: "KeyD", keyCode: 68, ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(view.state.doc.toString()).toBe("Kept line.");
   });
 });
