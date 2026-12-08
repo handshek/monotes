@@ -12,15 +12,18 @@ import {
 import {
   Command,
   CommandFooter,
+  CommandGroup,
   CommandHint,
   CommandInput,
   CommandItem,
   CommandList,
   CommandLoading,
+  CommandShortcut,
 } from "@/components/sodium/ui/command";
 import { HighlightedText } from "@/components/highlighted-text";
 import { summarizeSearchResult, UNTITLED_NOTE } from "@/lib/note-summary";
 import { useNoteSearch } from "@/hooks/useNoteSearch";
+import { NOTE_SHORTCUTS, useNoteActions, type NoteAction } from "@/lib/note-actions";
 
 interface NotesSearchDialogProps {
   open: boolean;
@@ -30,15 +33,32 @@ interface NotesSearchDialogProps {
   findOpener: () => HTMLElement | null;
 }
 
+/* The open note's actions that a search names: by their label or their Ex command. All of them with no search. */
+function matchingActions(actions: readonly NoteAction[], search: string) {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  return actions.filter((action) => {
+    const text = `${action.label} ${NOTE_SHORTCUTS[action.id].ex}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
 function SearchResults({
   onSelect,
+  onAction,
   inputRef,
 }: {
   onSelect: (id: string) => void;
+  onAction: (action: NoteAction) => void;
   inputRef: RefObject<HTMLInputElement | null>;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const { notes, query, isLoading } = useNoteSearch(searchQuery);
+  // Empty anywhere but on a note: the open note publishes its actions and clears them when it closes.
+  const noteActions = useNoteActions();
+  // The notes answer a search a moment after it is typed. The actions wait for them, so the list changes once and
+  // its first row, the one Enter runs, is a note whenever a note matches.
+  const settled = !isLoading && searchQuery.trim() === query;
+  const actions = settled ? matchingActions(noteActions, query) : [];
 
   return (
     <Command shouldFilter={false} label="Search notes" loop>
@@ -50,7 +70,7 @@ function SearchResults({
       />
       {isLoading ? (
         <CommandLoading>Loading notes...</CommandLoading>
-      ) : notes.length === 0 ? (
+      ) : notes.length === 0 && (!settled || actions.length === 0) ? (
         <p role="status" className="px-inset py-6 text-center type-body-sm text-text-2">
           {query ? `No notes matching "${query}".` : "No notes yet."}
         </p>
@@ -85,6 +105,18 @@ function SearchResults({
               </Link>
             </CommandItem>
           ))}
+        {/* What the open note can do, each with its shortcut. After the notes, so Enter on a new search still opens the
+            first note. */}
+        {actions.length > 0 && (
+        <CommandGroup heading="This note">
+          {actions.map((action) => (
+            <CommandItem key={action.id} value={`action:${action.id}`} onSelect={() => onAction(action)} className="shrink-0">
+              <span className="min-w-0 truncate">{action.label}</span>
+              <CommandShortcut keys={NOTE_SHORTCUTS[action.id].keys} />
+            </CommandItem>
+          ))}
+        </CommandGroup>
+        )}
       </CommandList>
       <CommandFooter>
         <CommandHint keys="up+down">Navigate</CommandHint>
@@ -106,13 +138,21 @@ export default function NotesSearchDialog({
   const selectedNote = useRef(false);
   const input = useRef<HTMLInputElement>(null);
 
+  // An action runs once the search has closed and handed focus back, so a dialog it opens keeps the focus it takes.
+  const chosenAction = useRef<NoteAction | null>(null);
+  const runAction = (action: NoteAction) => {
+    chosenAction.current = action;
+    selectedNote.current = true;
+    onOpenChange(false);
+  };
+
   const selectNote = (id: string) => {
     selectedNote.current = true;
     onOpenChange(false);
     onSelect(id);
   };
 
-  // A chosen note takes focus in its editor; otherwise focus goes back to what opened the search.
+  // A chosen note or action takes focus in the editor; otherwise focus goes back to what opened the search.
   const focusAfterClose = () => {
     const opener = findOpener();
     const target = selectedNote.current
@@ -123,7 +163,15 @@ export default function NotesSearchDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(nowOpen) => {
+        const action = chosenAction.current;
+        chosenAction.current = null;
+        if (!nowOpen) action?.run();
+      }}
+    >
       <DialogContent
         data-slot="command-dialog"
         size="lg"
@@ -137,7 +185,7 @@ export default function NotesSearchDialog({
         <DialogDescription className="sr-only">
           Search your notes without leaving the current note. Use the arrow keys to choose a note and Enter to open it.
         </DialogDescription>
-        <SearchResults onSelect={selectNote} inputRef={input} />
+        <SearchResults onSelect={selectNote} onAction={runAction} inputRef={input} />
       </DialogContent>
     </Dialog>
   );

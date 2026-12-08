@@ -1,5 +1,6 @@
 "use client";
 
+import { noteFocusTarget } from "@/lib/editor-focus";
 import Link from "next/link";
 import { useState } from "react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
@@ -236,7 +237,7 @@ export default function AgentAccessDialog({
   const noteTitle = titleOf(localContent ?? "");
   return (
     <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
-      <DialogContent size="lg">
+      <DialogContent size="lg" finalFocus={noteFocusTarget}>
         <DialogHeader>
           <DialogTitle>Agent access</DialogTitle>
         </DialogHeader>

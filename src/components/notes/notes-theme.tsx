@@ -1,5 +1,6 @@
 import { createTheme } from "@uiw/codemirror-themes";
-import { EditorView } from "@codemirror/view";
+import type { Extension } from "@codemirror/state";
+import { EditorView, panels } from "@codemirror/view";
 import { syntaxHighlighting, HighlightStyle } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 
@@ -32,8 +33,9 @@ export const cmAppearanceTheme = EditorView.theme(
       color: "var(--text-3)",
     },
     ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--text-1)" },
-    // Vim's command line and messages: a ruled panel under Sodium's overlays.
-    "&.cm-editor .cm-panels.cm-panels-bottom, &.cm-editor .cm-panels.cm-panels-top": {
+    // Vim's command line and messages: a ruled panel under Sodium's overlays. It opens in the editor, or in the
+    // place the note's layout gives it (see commandLineAt), which takes the editor's theme classes but not its name.
+    "&.cm-editor .cm-panels.cm-panels-bottom, &.cm-editor .cm-panels.cm-panels-top, & > .cm-panels.cm-panels-bottom": {
       backgroundColor: "var(--panel)",
       color: "var(--text-1)",
       borderColor: "var(--line)",
@@ -96,6 +98,14 @@ export const cmHighlightStyles = HighlightStyle.define([
     padding: "0 0.25rem",
   },
 ]);
+
+/*
+ * Puts Vim's command line, its messages and search at the bottom of the window instead of the end of the note's
+ * text: `place` is the element the note's layout keeps there, as wide as the note.
+ */
+export function commandLineAt(place: HTMLElement | null | undefined): Extension {
+  return place ? panels({ bottomContainer: place }) : [];
+}
 
 export function editorThemeExtensions() {
   return [

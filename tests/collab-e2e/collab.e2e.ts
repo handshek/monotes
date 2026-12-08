@@ -820,7 +820,7 @@ test("stop syncing keeps the note here as Local only, and another device keeps i
     await dialog.getByRole("button", { name: "Stop syncing" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("button", { name: "Local only" })).toBeVisible();
-    await expect(syncStatus(page)).toHaveCount(0);
+    await expect(syncStatus(page)).toHaveText("Local only");
     await expect(editor(page)).toContainText("kept on both devices");
     await capture(page, testInfo, "stop-syncing-done-1280");
 
@@ -837,7 +837,7 @@ test("stop syncing keeps the note here as Local only, and another device keeps i
     await page.reload();
     await expect(editor(page)).toContainText("and more here");
     await expect(page.getByRole("button", { name: "Local only" })).toBeVisible();
-    await expect(syncStatus(page)).toHaveCount(0);
+    await expect(syncStatus(page)).toHaveText("Local only");
   } finally {
     await otherContext.close();
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import { noteFocusTarget } from "@/lib/editor-focus";
 import {
   Dialog,
   DialogAction,
@@ -45,7 +46,7 @@ export default function SyncModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent finalFocus={noteFocusTarget}>
         <DialogHeader>
           <DialogTitle>Sync note to cloud</DialogTitle>
         </DialogHeader>

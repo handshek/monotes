@@ -1,5 +1,6 @@
 "use client";
 
+import { noteFocusTarget } from "@/lib/editor-focus";
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -198,7 +199,7 @@ export default function NoteHistoryDialog({
   const restorable = checkpoints?.find((item) => item.id === selectedCheckpoint) ?? null;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg">
+      <DialogContent size="lg" finalFocus={noteFocusTarget}>
         <DialogHeader>
           <DialogTitle>Changes</DialogTitle>
         </DialogHeader>
