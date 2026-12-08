@@ -3,7 +3,8 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDB, LOCAL_OWNER, type NoteContent } from "../../src/lib/local-db";
 import { createDraft, readPendingDraft, writePendingDraft } from "../../src/lib/local-drafts";
-import { discardEmptyNote, saveNote } from "../../src/lib/local-notes";
+import { discardEmptyNote, saveNote, startNewNote } from "../../src/lib/local-notes";
+import { setCurrentOwner } from "../../src/lib/current-owner";
 import { deviceNoteStore, NoteSession } from "../../src/lib/note-session";
 import { FakeLocks } from "./fake-locks";
 
@@ -238,6 +239,73 @@ describe("leaving an empty note", () => {
     close();
     await settled();
     expect((await stored())?.content).toBe("");
+  });
+});
+
+describe("a new note before anything is typed", () => {
+  const stored = async () => (await getDB().notes.get(NOTE)) ?? null;
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  beforeEach(() => new FakeLocks().install());
+  afterEach(() => {
+    FakeLocks.uninstall();
+    setCurrentOwner(LOCAL_OWNER);
+  });
+
+  it("opens empty and saves nothing, even opened twice at once, until the person types", async () => {
+    await startNewNote(NOTE);
+    const first = new NoteSession(NOTE);
+    first.open()();
+    const { session, close } = await opened();
+    await settled();
+    expect(session.getSnapshot().note?.content).toBe("");
+    expect(await stored()).toBeNull();
+
+    session.setMarkdown("Shopping");
+    await session.saveNow();
+    expect(await stored()).toMatchObject({ content: "Shopping", owner: LOCAL_OWNER, cloudStatus: "local" });
+    close();
+    await settled();
+    expect((await stored())?.content).toBe("Shopping");
+  });
+
+  it("stops opening once left without typing", async () => {
+    await startNewNote(NOTE);
+    const { close } = await opened();
+    close();
+    await settled();
+    const again = await opened();
+    expect(again.session.getSnapshot().note).toBeNull();
+    expect(await stored()).toBeNull();
+    again.close();
+  });
+
+  it("stays open in another tab when this one leaves, and that tab's typing saves it", async () => {
+    await startNewNote(NOTE);
+    const left = await opened();
+    const other = await opened();
+    left.close();
+    await settled();
+    other.session.setMarkdown("typed in the other tab");
+    await vi.waitFor(async () => expect((await stored())?.content).toBe("typed in the other tab"));
+    other.close();
+  });
+
+  it("keeps typing a reload caught before its first save", async () => {
+    await startNewNote(NOTE);
+    writePendingDraft(createDraft(row(""), "typed just before a reload"));
+    const { session, close } = await opened();
+    await vi.waitFor(async () => expect((await stored())?.content).toBe("typed just before a reload"));
+    expect(session.getSnapshot().note?.content).toBe("typed just before a reload");
+    close();
+  });
+
+  it("opens only in the space of the owner who started it", async () => {
+    await startNewNote(NOTE);
+    setCurrentOwner("user_a");
+    const { session, close } = await opened();
+    expect(session.getSnapshot().note).toBeNull();
+    close();
   });
 });
 

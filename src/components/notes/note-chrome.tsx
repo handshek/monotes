@@ -2,11 +2,10 @@
 
 import { noteFocusTarget } from "@/lib/editor-focus";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { useConvexAuth } from "convex/react";
 import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import { useNoteExCommands } from "@/hooks/useNoteExCommands";
-import SyncModal from "./sync-modal";
-import StopSyncDialog from "./stop-sync-dialog";
 import {
   Dialog,
   DialogAction,
@@ -19,13 +18,21 @@ import {
   DialogTitle,
 } from "@/components/sodium/ui/dialog";
 import { toast } from "@/components/sodium/ui/toast";
-import AgentAccessDialog, { REOPEN_KEY } from "@/components/agents/agent-access-dialog";
-import NoteHistoryDialog, { type RestoreReadiness } from "./note-history-dialog";
+import { REOPEN_KEY } from "@/lib/agent-access-reopen";
+import type { RestoreReadiness } from "./note-history-dialog";
+import { useIdle } from "@/hooks/use-idle";
 import { noteShortcut, publishNoteActions, type NoteAction } from "@/lib/note-actions";
 import { SYNC_ACTION_LABEL, syncState, VIM_MODE_LABEL, type SyncState } from "@/lib/note-status";
 import type { SessionStatus } from "@/lib/collab/session";
 import type { UploadStatus } from "@/lib/upload-queue";
 import type { VimMode } from "@/lib/vim-mode";
+
+// The dialogs load once the page is idle, or at once when one opens: a note is editable before their code arrives.
+// Each mounts closed, so it still animates in the first time it opens.
+const AgentAccessDialog = dynamic(() => import("@/components/agents/agent-access-dialog"), { ssr: false });
+const NoteHistoryDialog = dynamic(() => import("./note-history-dialog"), { ssr: false });
+const StopSyncDialog = dynamic(() => import("./stop-sync-dialog"), { ssr: false });
+const SyncModal = dynamic(() => import("./sync-modal"), { ssr: false });
 
 export interface NoteChromeProps {
   lastEdited?: number;
@@ -108,6 +115,7 @@ export function useNoteChrome({
   // which agents may use the note.
   const [agentAccessOpen, setAgentAccessOpen] = useState(() => !!connected && !!noteId && reopenRequested(noteId));
   const [historyOpen, setHistoryOpen] = useState(false);
+  const idle = useIdle();
 
   useEffect(() => {
     if (connected && noteId) clearReopenRequest(noteId);
@@ -186,7 +194,7 @@ export function useNoteChrome({
 
   const dialogs = (
     <>
-      {noteId && (
+      {noteId && (idle || agentAccessOpen) && (
         <AgentAccessDialog
           open={agentAccessOpen}
           onOpenChange={setAgentAccessOpen}
@@ -196,7 +204,7 @@ export function useNoteChrome({
           stopLiveEditing={connected?.stopLiveEditing}
         />
       )}
-      {noteId && connected && (
+      {noteId && connected && (idle || historyOpen) && (
         <NoteHistoryDialog
           open={historyOpen}
           onOpenChange={setHistoryOpen}
@@ -205,8 +213,10 @@ export function useNoteChrome({
           flushForRestore={connected.flushForRestore}
         />
       )}
-      {noteId && !connected && <StopSyncDialog open={stopSyncOpen} onOpenChange={setStopSyncOpen} noteId={noteId} />}
-      {noteId && <SyncModal open={syncModalOpen} onOpenChange={setSyncModalOpen} noteId={noteId} />}
+      {noteId && !connected && (idle || stopSyncOpen) && (
+        <StopSyncDialog open={stopSyncOpen} onOpenChange={setStopSyncOpen} noteId={noteId} />
+      )}
+      {noteId && (idle || syncModalOpen) && <SyncModal open={syncModalOpen} onOpenChange={setSyncModalOpen} noteId={noteId} />}
 
       <Dialog open={authModalOpen} onOpenChange={setAuthModalOpen}>
         <DialogContent size="sm" finalFocus={noteFocusTarget}>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import Image from "next/image";
 import {
   Sidebar,
@@ -53,31 +53,23 @@ import { LOCAL_OWNER } from "@/lib/local-db";
 import { useNoteList, type NoteListEntry } from "@/hooks/useNoteList";
 import { generateSlug } from "@/lib/ids";
 import { noteTitle, summarizeNote, UNTITLED_NOTE } from "@/lib/note-summary";
-import { Authenticated, Unauthenticated, useMutation, useQuery } from "convex/react";
+import { Authenticated, Unauthenticated, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useRouter, usePathname } from "next/navigation";
 import { api } from "../../../convex/_generated/api";
 import { useNoteSync } from "@/contexts/note-sync-context";
-import { useUploadQueue } from "@/contexts/upload-queue-context";
-import NotesSearchDialog from "./notes-search-dialog";
 import LocalNotesOffer from "./local-notes-offer";
 import FeedbackLink from "./feedback-link";
 import { LegalLinks } from "@/components/legal/legal-links";
-import { forgetLocalNote } from "@/lib/collab/store";
 import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import { downloadNote } from "@/lib/note-export";
-import { purgeLocalTrash, restoreLocalNote, trashLocalNote } from "@/lib/trash";
+import { notePlace, purgeLocalTrash, type NotePlace, type TrashTarget } from "@/lib/trash";
+import { useNoteTrash } from "@/hooks/useNoteTrash";
+import { useIdle } from "@/hooks/use-idle";
+import dynamic from "next/dynamic";
 
-/* Where a note lives, which decides what deleting it does: Local only, in the account, or connected for agents. */
-type NotePlace = "device" | "account" | "connected";
-
-interface DeleteTarget {
-  id: string;
-  title: string;
-  place: NotePlace;
-  /* Whether this device holds a copy, or only the account does. */
-  here: boolean;
-}
+// Search loads once the page is idle, or at once when opened, so a note is editable before its code arrives.
+const NotesSearchDialog = dynamic(() => import("./notes-search-dialog"), { ssr: false });
 
 const DELETE_EFFECT: Record<NotePlace, string> = {
   device: "It moves to Trash on this device, with any Kept text, and is erased 30 days later.",
@@ -101,13 +93,12 @@ export default function NotesSidebar() {
   // Crossing the phone breakpoint rebuilds the sidebar, so what opened search can be gone by the time it closes.
   const findSearchOpener = () =>
     searchOpener.current?.isConnected ? searchOpener.current : searchTrigger.current;
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TrashTarget | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const deleteCloudNote = useMutation(api.collab.deleteCloudNote);
-  const restoreCloudNote = useMutation(api.deletion.restoreNote);
-  const queue = useUploadQueue();
+  const trash = useNoteTrash();
 
   const { notes = [] } = useNoteList();
+  const idle = useIdle();
 
   const handleSignOut = async () => {
     try {
@@ -199,7 +190,7 @@ export default function NotesSidebar() {
   };
 
   // A note only in the account lists just its opening lines, so the download reads the whole note from this device.
-  const download = async (entry: NoteListEntry) => {
+  const download = async (entry: RowNote) => {
     const note = await getNote(entry.id);
     if (!note) {
       toast(`Open “${noteTitle(entry.content)}” to download it. Only its first lines are on this device.`);
@@ -208,51 +199,23 @@ export default function NotesSidebar() {
     downloadNote(note.content);
   };
 
-  const askToDelete = async (entry: NoteListEntry) => {
+  const askToDelete = async (entry: RowNote) => {
     const note = await getNote(entry.id);
-    const place: NotePlace = note?.collab ? "connected" : note?.cloudStatus === "local" ? "device" : "account";
-    setDeleteTarget({ id: entry.id, title: noteTitle(note?.content ?? entry.content), place, here: !!note });
+    setDeleteTarget({ id: entry.id, title: noteTitle(note?.content ?? entry.content), place: notePlace(note), here: !!note });
     setDeleteOpen(true);
   };
 
   // A refusal is thrown, so the dialog stays open and says why nothing was deleted.
-  const undoDelete = async ({ id, title, place }: DeleteTarget) => {
-    const restored =
-      place === "device"
-        ? await restoreLocalNote(id)
-        : await restoreCloudNote({ noteId: id }).then(
-            (result) => result.status === "restored",
-            () => false,
-          );
-    if (restored) toast.success(`Restored “${title}”.`, { id: `note-deleted-${id}` });
+  const undoDelete = async (target: TrashTarget) => {
+    const { id, title } = target;
+    const { status } = await trash.restore(target);
+    if (status === "restored") toast.success(`Restored “${title}”.`, { id: `note-deleted-${id}` });
     else toast.fail(`Couldn’t restore “${title}”. Find it in Trash.`, { id: `note-deleted-${id}` });
   };
 
-  const handleDeleteNote = async (target: DeleteTarget) => {
-    const { id, title, place, here } = target;
-    if (place === "device") {
-      await trashLocalNote(id);
-    } else {
-      // The server confirms first: agent access ends, and the account forgets
-      // the note, only once it does, so nothing leaves this device before then.
-      if (!navigator.onLine) {
-        throw new Error(`You’re offline, so “${title}” wasn’t deleted. Connect to the internet to delete it from your account.`);
-      }
-      const result = await queue
-        .deleteFromCloud(id, async () => {
-          const result = await deleteCloudNote({ noteId: id });
-          if (result.status !== "signed_out" && here) await forgetLocalNote(id);
-          return result;
-        })
-        .catch(() => {
-          throw new Error(`Monotes couldn’t reach your account, so “${title}” wasn’t deleted. Try again.`);
-        });
-      if (result.status === "signed_out") {
-        throw new Error(
-          `Your session has ended, so “${title}” wasn’t deleted. Sign in again to delete it from your account. Until then it stays on this device.`,
-        );
-      }
-    }
+  const handleDeleteNote = async (target: TrashTarget) => {
+    const { id, title } = target;
+    await trash.moveToTrash(target);
     // On a phone the drawer would cover the toast and its Undo.
     setOpenMobile(false);
     toast(`Moved “${title}” to Trash.`, {
@@ -263,6 +226,20 @@ export default function NotesSidebar() {
       router.push("/");
     }
   };
+
+  // The rows keep the same handlers from one change to the next, so typing in a note re-renders only its own row.
+  const latestRowActions = useRef({ click: handleNoteClick, download, askToDelete });
+  useEffect(() => {
+    latestRowActions.current = { click: handleNoteClick, download, askToDelete };
+  });
+  const rowActions = useMemo<NoteRowActions>(
+    () => ({
+      click: (event, id) => latestRowActions.current.click(event, id),
+      download: (note) => void latestRowActions.current.download(note),
+      remove: (note) => void latestRowActions.current.askToDelete(note),
+    }),
+    [],
+  );
 
   return (
     <>
@@ -321,53 +298,9 @@ export default function NotesSidebar() {
           )}
           {notes.length === 0 ? null : (
             <ItemGroup variant="plain" aria-label="Notes">
-              {notes.map((n) => {
-                const selected = currentNoteId === n.id;
-                return (
-                  <Item key={n.id} size="sm" selected={selected} className="group/note">
-                    <ItemTitle className="min-w-0 flex-1">
-                      <ItemLink
-                        href={`/${n.id}`}
-                        aria-current={selected ? "page" : undefined}
-                        onClick={(e) => handleNoteClick(e, n.id)}
-                      >
-                        <NoteRowLabel content={n.content} />
-                      </ItemLink>
-                    </ItemTitle>
-                    <ItemActions>
-                      <DropdownMenu modal={false}>
-                        <DropdownMenuTrigger
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Options for ${noteTitle(n.content)}`}
-                              // Hidden until the row is hovered or focused, but only where a pointer can hover: a tablet, or a
-                              // phone turned sideways, gets the docked sidebar and would never see the button.
-                              className="md:[@media(hover:hover)]:opacity-0 md:group-hover/note:opacity-100 md:group-focus-within/note:opacity-100 md:data-popup-open:opacity-100"
-                            />
-                          }
-                        >
-                          <Icon icon={OverflowMenuHorizontal} />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent side="bottom" align="start">
-                          <DropdownMenuItem onClick={() => void download(n)}>
-                            <Icon icon={Download} />
-                            Download as Markdown
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onClick={() => void askToDelete(n)}
-                          >
-                            <Icon icon={TrashCan} />
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </ItemActions>
-                  </Item>
-                );
-              })}
+              {notes.map((n) => (
+                <NoteRow key={n.id} id={n.id} content={n.content} selected={currentNoteId === n.id} actions={rowActions} />
+              ))}
             </ItemGroup>
           )}
         </SidebarContent>
@@ -454,15 +387,78 @@ export default function NotesSidebar() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <NotesSearchDialog
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
-        onSelect={openNote}
-        findOpener={findSearchOpener}
-      />
+      {(idle || searchOpen) && (
+        <NotesSearchDialog
+          open={searchOpen}
+          onOpenChange={setSearchOpen}
+          onSelect={openNote}
+          findOpener={findSearchOpener}
+        />
+      )}
     </>
   );
 }
+
+type RowNote = Pick<NoteListEntry, "id" | "content">;
+
+interface NoteRowActions {
+  click: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
+  download: (note: RowNote) => void;
+  remove: (note: RowNote) => void;
+}
+
+/* One note in the list, with its options menu. Re-renders only when its own note changes. */
+const NoteRow = memo(function NoteRow({
+  id,
+  content,
+  selected,
+  actions,
+}: RowNote & { selected: boolean; actions: NoteRowActions }) {
+  return (
+    <Item size="sm" selected={selected} className="group/note">
+      <ItemTitle className="min-w-0 flex-1">
+        <ItemLink
+          href={`/${id}`}
+          aria-current={selected ? "page" : undefined}
+          onClick={(e) => actions.click(e, id)}
+        >
+          <NoteRowLabel content={content} />
+        </ItemLink>
+      </ItemTitle>
+      <ItemActions>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Options for ${noteTitle(content)}`}
+                // Hidden until the row is hovered or focused, but only where a pointer can hover: a tablet, or a
+                // phone turned sideways, gets the docked sidebar and would never see the button.
+                className="md:[@media(hover:hover)]:opacity-0 md:group-hover/note:opacity-100 md:group-focus-within/note:opacity-100 md:data-popup-open:opacity-100"
+              />
+            }
+          >
+            <Icon icon={OverflowMenuHorizontal} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="bottom" align="start">
+            <DropdownMenuItem onClick={() => actions.download({ id, content })}>
+              <Icon icon={Download} />
+              Download as Markdown
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => actions.remove({ id, content })}
+            >
+              <Icon icon={TrashCan} />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </ItemActions>
+    </Item>
+  );
+});
 
 /** A note's title in ink, then the start of its text, muted, on the same line. */
 function NoteRowLabel({ content }: { content: string | undefined }) {

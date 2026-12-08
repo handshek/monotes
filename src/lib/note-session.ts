@@ -1,5 +1,5 @@
 import { liveQuery } from "dexie";
-import { discardEmptyNote, getNote, saveNote } from "@/lib/local-notes";
+import { discardEmptyNote, openNote, saveNote } from "@/lib/local-notes";
 import { holdOpen, whileClosedEverywhere } from "@/lib/open-notes";
 import { requestStoragePersistenceOnce } from "@/lib/storage-persistence";
 import type { LocalRevision, NoteContent } from "@/lib/local-db";
@@ -33,7 +33,7 @@ export const deviceNoteStore: NoteStore = {
     const release = holdOpen(slug, () => {
       subscription = liveQuery(async () => {
         try {
-          return { note: await getNote(slug) };
+          return { note: await openNote(slug) };
         } catch {
           return null;
         }
@@ -226,9 +226,15 @@ export class NoteSession {
     }
   }
 
+  /*
+   * Tells the editor only when something it shows changed. A keystroke publishes as it is typed, as its save lands
+   * and as the database reports the save back; the last of those usually repeats the one before.
+   */
   private publish() {
-    const note = this.currentNote();
-    this.snapshot = {
+    const previous = this.snapshot;
+    const current = this.currentNote();
+    const note = sameNote(previous.note, current) ? previous.note : current;
+    const next: NoteSnapshot = {
       note,
       isLoading: note === undefined && !this.loadError,
       isSaving: this.isSaving,
@@ -236,6 +242,29 @@ export class NoteSession {
       replacedRevision: this.replacedRevision,
       loadError: this.loadError,
     };
+    const keys = Object.keys(next) as (keyof NoteSnapshot)[];
+    if (keys.every((key) => Object.is(next[key], previous[key]))) return;
+    this.snapshot = next;
     for (const listener of this.listeners) listener();
   }
+}
+
+/* Whether two copies of a note hold the same values, so the older copy can stand in for the newer. */
+function sameNote(a: NoteContent | null | undefined, b: NoteContent | null | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof NoteContent)[]);
+  for (const key of keys) {
+    const x = a[key];
+    const y = b[key];
+    if (Object.is(x, y)) continue;
+    // localRevision and collab are flat records of primitives.
+    if (!x || !y || typeof x !== "object" || typeof y !== "object") return false;
+    const left: Record<string, unknown> = { ...x };
+    const right: Record<string, unknown> = { ...y };
+    for (const field of new Set([...Object.keys(left), ...Object.keys(right)])) {
+      if (!Object.is(left[field], right[field])) return false;
+    }
+  }
+  return true;
 }

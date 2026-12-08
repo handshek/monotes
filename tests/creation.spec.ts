@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { capture, createNote, editor, markReturning, readStoredNote, toastTitle, waitForStoredContent } from "./notes-helpers";
 
-test("the direct new-note route creates exactly one durable note", async ({ page }, testInfo) => {
+test("the direct new-note route saves exactly one note, once the person types", async ({ page }, testInfo) => {
   await page.goto("/new");
   const welcome = page.getByRole("dialog", { name: "Welcome to Monotes" });
   await expect(welcome).toBeVisible();
@@ -9,6 +9,9 @@ test("the direct new-note route creates exactly one durable note", async ({ page
   await expect(editor(page)).toBeVisible();
   const notePath = new URL(page.url()).pathname;
   expect(notePath).not.toBe("/new");
+  expect(await readStoredNote(page, notePath.slice(1))).toBeNull();
+  await editor(page).fill("Written in a new note.");
+  await waitForStoredContent(page, notePath.slice(1), "Written in a new note.");
   await page.goto("/");
   const notes = page.getByRole("region", { name: "Your Notes", exact: true });
   await capture(page, testInfo, "notes-after-direct-creation");
@@ -19,14 +22,23 @@ test("the direct new-note route creates exactly one durable note", async ({ page
 for (const entry of ["home", "direct"] as const) {
   test(`a failed ${entry} note creation reports the failure`, async ({ page, context, baseURL }, testInfo) => {
     if (entry === "home") await markReturning(context, baseURL);
-    await page.addInitScript(() => {
-      const originalAdd = IDBObjectStore.prototype.add;
-      IDBObjectStore.prototype.add = function (value: unknown, key?: IDBValidKey) {
-        const request = originalAdd.call(this, value, key);
-        if (this.name === "notes") this.transaction.abort();
-        return request;
-      };
-    });
+    // The home page writes the note at once; the direct route only has to remember it until the person types.
+    await page.addInitScript((home) => {
+      if (home) {
+        const originalAdd = IDBObjectStore.prototype.add;
+        IDBObjectStore.prototype.add = function (value: unknown, key?: IDBValidKey) {
+          const request = originalAdd.call(this, value, key);
+          if (this.name === "notes") this.transaction.abort();
+          return request;
+        };
+      } else {
+        const originalSetItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key: string, value: string) {
+          if (key.startsWith("monotes-unwritten:")) throw new DOMException("refused", "QuotaExceededError");
+          return originalSetItem.call(this, key, value);
+        };
+      }
+    }, entry === "home");
     await page.goto(entry === "home" ? "/" : "/new");
     if (entry === "home") {
       await page.getByRole("button", { name: "Create new note", exact: true }).click();
@@ -76,7 +88,9 @@ test("an empty note open in another tab survives leaving it here, and keeps that
   await page.getByRole("button", { name: "New note", exact: true }).click();
   await expect(page).not.toHaveURL(new RegExp(`/${id}$`));
   await page.waitForTimeout(500);
-  expect((await readStoredNote(page, id))?.content).toBe("");
+  // Nothing was typed yet, so nothing is stored, but the other tab keeps the note open.
+  expect(await readStoredNote(page, id)).toBeNull();
+  await expect(editor(otherTab)).toBeVisible();
   await editor(otherTab).fill("Written in the tab that stayed.");
   await waitForStoredContent(otherTab, id, "Written in the tab that stayed.");
 });

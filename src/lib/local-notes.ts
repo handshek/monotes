@@ -60,6 +60,49 @@ export async function createNewNote(slug: string): Promise<NoteContent> {
 }
 
 /*
+ * A new note that isn't saved until the person types. Its address opens an
+ * empty note for the current owner straight away, and the first text creates
+ * it, Local only. Starting the same note again changes nothing, so a page
+ * that runs this twice still makes one note. False if this device can't keep
+ * notes, or refuses local storage, where the note couldn't be found again to
+ * save it.
+ */
+const UNWRITTEN_PREFIX = "monotes-unwritten:";
+
+export async function startNewNote(slug: string): Promise<boolean> {
+  try {
+    await getDB().open();
+    localStorage.setItem(UNWRITTEN_PREFIX + slug, readCurrentOwner());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function unwrittenOwner(slug: string): string | null {
+  try {
+    return localStorage.getItem(UNWRITTEN_PREFIX + slug);
+  } catch {
+    return null;
+  }
+}
+
+function forgetUnwritten(slug: string) {
+  try {
+    localStorage.removeItem(UNWRITTEN_PREFIX + slug);
+  } catch {
+    // An unused marker only lets the empty note open again.
+  }
+}
+
+/* The note to open at this address: the stored one, or the empty one a new note starts as. */
+export async function openNote(slug: string): Promise<NoteContent | null> {
+  const note = await getNote(slug);
+  if (note || unwrittenOwner(slug) !== readCurrentOwner()) return note;
+  return { id: slug, owner: readCurrentOwner(), content: "", updatedAt: 0, cloudStatus: "local" };
+}
+
+/*
  * Notes deleted for holding nothing, with the owner each belonged to. Shared
  * by every tab, so typing a tab still had in its session storage when the note
  * was deleted brings the note back instead of being dropped as if the person
@@ -75,13 +118,18 @@ function discardedOwner(slug: string): string | null {
   }
 }
 
-/* Typing for a note deleted while empty recreates it, Local only, for the owner it had. */
+/*
+ * Typing for a note with no row yet: one deleted while empty comes back, and a
+ * new note is written for the first time. Either way it is Local only, for the
+ * owner it had.
+ */
 async function restoreDiscarded(draft: NoteDraft): Promise<NoteContent | null> {
-  const owner = discardedOwner(draft.id);
+  const owner = discardedOwner(draft.id) ?? unwrittenOwner(draft.id);
   if (owner === null || draft.content === "") return null;
   const { id, content, updatedAt, localRevision } = draft;
   const note: NoteContent = { id, owner, content, updatedAt, localRevision, cloudStatus: "local" };
   await getDB().notes.add(note);
+  forgetUnwritten(draft.id);
   try {
     localStorage.removeItem(DISCARDED_PREFIX + draft.id);
   } catch {
@@ -100,6 +148,11 @@ export async function discardEmptyNote(slug: string): Promise<boolean> {
   const db = getDB();
   return db.transaction("rw", db.notes, db.recoveries, db.pendingUploads, async () => {
     const note = await db.notes.get(slug);
+    // A new note left before anything was typed: nothing to delete, and its address stops opening.
+    if (!note && unwrittenOwner(slug) !== null) {
+      forgetUnwritten(slug);
+      return true;
+    }
     if (!note || note.owner !== readCurrentOwner() || note.content !== "" || note.collab || note.cloudStatus !== "local") {
       return false;
     }

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { findMatch, noteTitle, searchSnippet, summarizeNote, summarizeSearchResult, UNTITLED_NOTE } from "../../src/lib/note-summary";
+import { findMatch, noteTitle, noteTitleLine, searchSnippet, summarizeNote, summarizeSearchResult, UNTITLED_NOTE } from "../../src/lib/note-summary";
 import { formatRelativeTime } from "../../src/lib/relative-time";
 
 describe("summarizeNote", () => {
@@ -41,6 +41,27 @@ describe("summarizeNote", () => {
   it("has no title for a note without text", () => {
     expect(summarizeNote(" \t\n  ")).toEqual({ title: null, preview: "" });
     expect(noteTitle(undefined)).toBe(UNTITLED_NOTE);
+  });
+
+  it("reads only as far as it needs and gives what reading the whole note gives", () => {
+    // The whole-note reading this summary replaced, kept as the reference.
+    const whole = (content: string, maxWords: number) => {
+      const lines = content.split(/\r?\n/);
+      const first = lines.findIndex((line) => noteTitleLine(line).length > 0);
+      if (first === -1) return { title: null, preview: "" };
+      const words = (text: string) => text.split(/\s+/).filter(Boolean);
+      const title = words(noteTitleLine(lines[first])).slice(0, maxWords);
+      const rest = words(lines.slice(first + 1).map(noteTitleLine).join(" ")).slice(0, maxWords - title.length);
+      return { title: title.join(" "), preview: rest.join(" ") };
+    };
+    const pieces = ["", " ", "word", "# ", "- [ ] ", "> ", "1. ", "\n", "\r\n", "\r", "\t", "##", " ## ", "two words"];
+    let seed = 7;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let run = 0; run < 2000; run++) {
+      const content = Array.from({ length: Math.floor(random() * 40) }, () => pieces[Math.floor(random() * pieces.length)]).join("");
+      const maxWords = Math.floor(random() * 6);
+      expect(summarizeNote(content, maxWords), JSON.stringify({ content, maxWords })).toEqual(whole(content, maxWords));
+    }
   });
 });
 

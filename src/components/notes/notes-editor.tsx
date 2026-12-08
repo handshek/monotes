@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import CodeMirror, { EditorSelection } from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorView, keymap } from "@codemirror/view";
@@ -14,6 +14,7 @@ import { signInHref } from "@/lib/signin-redirect";
 import { useLocalNote } from "@/hooks/useLocalNote";
 import { useVimCommands } from "@/hooks/useVimCommands";
 import { useNotePreview } from "@/hooks/useNotePreview";
+import { markEditorReady } from "@/hooks/use-idle";
 import { getNote } from "@/lib/local-notes";
 import { useUploadQueue, useUploadStatus } from "@/contexts/upload-queue-context";
 import { keepCursorOnCloudText } from "@/lib/cloud-text-extension";
@@ -35,7 +36,8 @@ interface NotesEditorProps {
   noteId: string;
 }
 
-export default function NotesEditor({ noteId }: NotesEditorProps) {
+/* Memoized: the note view re-renders on each save, and the editor already hears about its own note. */
+export default memo(function NotesEditor({ noteId }: NotesEditorProps) {
   const id = noteId ?? "local-default";
   const { note, setMarkdown, saveNow, saveError, replacedRevision, loadError } = useLocalNote(id);
   const queue = useUploadQueue();
@@ -122,6 +124,21 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
     return exts;
   }, [handleSave, settings.vimMode, settings.tabSize, commandLine]);
 
+  // The CodeMirror component rebuilds every extension, Vim's included, whenever its onChange or basicSetup changes
+  // identity, so both stay the same from one keystroke to the next.
+  const onChange = useCallback((value: string) => {
+    setMarkdown(value);
+    typed();
+  }, [setMarkdown, typed]);
+  const basicSetup = useMemo(() => ({
+    lineNumbers: settings.lineNumbers,
+    foldGutter: settings.lineNumbers,
+    highlightActiveLine: settings.highlightActiveLine,
+    bracketMatching: false,
+    autocompletion: false,
+    highlightSelectionMatches: false,
+  }), [settings.lineNumbers, settings.highlightActiveLine]);
+
   if (note === null) {
     return (
       <div className="py-12">
@@ -186,19 +203,9 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
           placeholder={emptyPlaceholder}
           className={preview.open ? "cm-container hidden" : "cm-container"}
           value={note?.content ?? ""}
-          onChange={(value) => {
-            setMarkdown(value);
-            typed();
-          }}
+          onChange={onChange}
           extensions={extensions}
-          basicSetup={{
-            lineNumbers: settings.lineNumbers,
-            foldGutter: settings.lineNumbers,
-            highlightActiveLine: settings.highlightActiveLine,
-            bracketMatching: false,
-            autocompletion: false,
-            highlightSelectionMatches: false,
-          }}
+          basicSetup={basicSetup}
           onCreateEditor={(view) => {
             viewRef.current = view;
             view.focus();
@@ -208,9 +215,10 @@ export default function NotesEditor({ noteId }: NotesEditorProps) {
               effects: EditorView.scrollIntoView(pos, { y: "center" }),
             });
             startInsertWhenEmpty(view);
+            markEditorReady();
           }}
         />
       </NoteLayout>
     </div>
   );
-}
+});
