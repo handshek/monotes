@@ -1,0 +1,221 @@
+// @vitest-environment jsdom
+import "fake-indexeddb/auto";
+import { beforeEach, describe, expect, it } from "vitest";
+import { getDB, LOCAL_OWNER, type NoteContent, type TrashedNote } from "../../src/lib/local-db";
+import {
+  listLocalTrash,
+  NoteTrash,
+  notePlace,
+  trashEntries,
+  type AccountTrash,
+  type AccountTrashList,
+} from "../../src/lib/trash";
+
+const A = "user_a";
+const note = (id: string, fields: Partial<NoteContent> = {}): NoteContent => ({
+  id,
+  owner: A,
+  content: `# ${id}\ntext`,
+  updatedAt: 1,
+  cloudStatus: "synced",
+  ...fields,
+});
+
+/* The account's Trash, answering as the server would, or failing like a lost connection. */
+class FakeAccountTrash implements AccountTrash {
+  calls: string[] = [];
+  answer: "ok" | "signed_out" | "unreachable" | "missing" = "ok";
+  connected = false;
+
+  private async reply<T>(call: string, ok: T, missing: T): Promise<T | { status: "signed_out" }> {
+    this.calls.push(call);
+    if (this.answer === "unreachable") throw new Error("network");
+    if (this.answer === "signed_out") return { status: "signed_out" };
+    return this.answer === "missing" ? missing : ok;
+  }
+
+  remove = (noteId: string) => this.reply(`remove ${noteId}`, { status: "deleted" as const }, { status: "missing" as const });
+  restore = (noteId: string) =>
+    this.reply(`restore ${noteId}`, { status: "restored" as const, connected: this.connected }, { status: "missing" as const });
+  erase = (noteId: string) => this.reply(`erase ${noteId}`, { status: "erasing" as const }, { status: "missing" as const });
+}
+
+let account: FakeAccountTrash;
+let online: boolean;
+let deleting: string[];
+let trash: NoteTrash;
+
+beforeEach(async () => {
+  const db = getDB();
+  await Promise.all(db.tables.map((table) => table.clear()));
+  account = new FakeAccountTrash();
+  online = true;
+  deleting = [];
+  const uploads = {
+    async deleteFromCloud<T>(noteId: string, remove: () => Promise<T>) {
+      deleting.push(noteId);
+      try {
+        return await remove();
+      } finally {
+        deleting.splice(deleting.indexOf(noteId), 1);
+      }
+    },
+  };
+  trash = new NoteTrash(account, uploads, () => online);
+});
+
+describe("notePlace", () => {
+  it("names where a note lives, which decides which Trash it goes to", () => {
+    expect(notePlace(note("a", { cloudStatus: "local" }))).toBe("device");
+    expect(notePlace(note("a"))).toBe("account");
+    expect(notePlace(note("a", { collab: { epoch: "e1" } }))).toBe("connected");
+  });
+
+  it("reads a note this device doesn't hold as one only in the account", () => {
+    expect(notePlace(null)).toBe("account");
+    expect(notePlace(undefined)).toBe("account");
+  });
+});
+
+describe("trashEntries", () => {
+  const device: TrashedNote[] = [
+    { id: "d", owner: A, note: note("d", { content: "# Groceries\nmilk" }), kept: [], deletedAt: 20, purgeAt: 1_000 },
+  ];
+  const cloud = (owner: string): AccountTrashList => ({
+    account: owner,
+    notes: [
+      { noteId: "c", head: "Plan", deletedAt: 30, purgeAt: 1_000, connected: true },
+      { noteId: "s", head: "", deletedAt: 10, purgeAt: 1_000, connected: false },
+      { noteId: "gone", head: "past its window", deletedAt: 40, purgeAt: 50, connected: false },
+    ],
+  });
+
+  it("lists this device's and the account's deleted notes, most recently deleted first", () => {
+    expect(trashEntries(A, device, cloud(A), 100)).toEqual([
+      { id: "c", title: "Plan", place: "connected", deletedAt: 30, purgeAt: 1_000 },
+      { id: "d", title: "Groceries", place: "device", deletedAt: 20, purgeAt: 1_000 },
+      { id: "s", title: "Untitled note", place: "account", deletedAt: 10, purgeAt: 1_000 },
+    ]);
+  });
+
+  it("never lists one account's Trash in another owner's space", () => {
+    expect(trashEntries("user_b", device, cloud(A), 100).map((entry) => entry.id)).toEqual(["d"]);
+    expect(trashEntries(LOCAL_OWNER, device, undefined, 100).map((entry) => entry.id)).toEqual(["d"]);
+    expect(trashEntries(A, device, null, 100).map((entry) => entry.id)).toEqual(["d"]);
+  });
+});
+
+describe("NoteTrash", () => {
+  describe("moving a note to the Trash", () => {
+    it("puts a Local only note in this device's Trash without asking the account", async () => {
+      await getDB().notes.add(note("a", { cloudStatus: "local" }));
+      await trash.moveToTrash({ id: "a", title: "a", place: "device" });
+      expect(await getDB().notes.get("a")).toBeUndefined();
+      expect((await listLocalTrash(A)).map((entry) => entry.id)).toEqual(["a"]);
+      expect(account.calls).toEqual([]);
+    });
+
+    it("forgets a Synced note's copy on this device only once the account has it in its Trash", async () => {
+      const db = getDB();
+      await db.notes.add(note("a"));
+      await db.recoveries.add({ noteId: "a", text: "kept", reason: "unmerged", createdAt: 1 });
+      await db.pendingUploads.put({ noteId: "a", clock: 2 });
+      let heldDuringRemove: string[] = [];
+      const remove = account.remove;
+      account.remove = async (noteId) => {
+        heldDuringRemove = [...deleting];
+        expect(await db.notes.get("a")).toBeDefined();
+        return remove(noteId);
+      };
+
+      await trash.moveToTrash({ id: "a", title: "a", place: "account", here: true });
+
+      // The upload queue knows this deletion is this device's own, not one from elsewhere.
+      expect(heldDuringRemove).toEqual(["a"]);
+      expect(account.calls).toEqual(["remove a"]);
+      expect(await db.notes.get("a")).toBeUndefined();
+      expect(await db.recoveries.count()).toBe(0);
+      expect(await db.pendingUploads.count()).toBe(0);
+      expect(await listLocalTrash(A)).toEqual([]);
+    });
+
+    it("refuses offline, before the account is asked, and keeps the note", async () => {
+      await getDB().notes.add(note("a"));
+      online = false;
+      await expect(trash.moveToTrash({ id: "a", title: "Plan", place: "connected", here: true })).rejects.toThrow(
+        "You’re offline, so “Plan” wasn’t deleted.",
+      );
+      expect(account.calls).toEqual([]);
+      expect(await getDB().notes.get("a")).toBeDefined();
+    });
+
+    it("keeps the note when the account can't be reached", async () => {
+      await getDB().notes.add(note("a"));
+      account.answer = "unreachable";
+      await expect(trash.moveToTrash({ id: "a", title: "Plan", place: "account", here: true })).rejects.toThrow(
+        "Monotes couldn’t reach your account, so “Plan” wasn’t deleted. Try again.",
+      );
+      expect(await getDB().notes.get("a")).toBeDefined();
+    });
+
+    it("keeps the note when the session has ended", async () => {
+      await getDB().notes.add(note("a"));
+      account.answer = "signed_out";
+      await expect(trash.moveToTrash({ id: "a", title: "Plan", place: "account", here: true })).rejects.toThrow(
+        "Your session has ended, so “Plan” wasn’t deleted.",
+      );
+      expect(await getDB().notes.get("a")).toBeDefined();
+    });
+  });
+
+  describe("restoring a note", () => {
+    it("puts a Local only note back from this device's Trash", async () => {
+      await getDB().notes.add(note("a", { cloudStatus: "local" }));
+      await trash.moveToTrash({ id: "a", title: "a", place: "device" });
+      expect(await trash.restore({ id: "a", place: "device" })).toEqual({ status: "restored", connected: false });
+      expect(await getDB().notes.get("a")).toBeDefined();
+      expect(await trash.restore({ id: "a", place: "device" })).toEqual({ status: "failed" });
+    });
+
+    it("says whether a note restored in the account comes back connected", async () => {
+      account.connected = true;
+      expect(await trash.restore({ id: "c", place: "connected" })).toEqual({ status: "restored", connected: true });
+      expect(account.calls).toEqual(["restore c"]);
+    });
+
+    it("tells an ended session apart from any other failure", async () => {
+      account.answer = "signed_out";
+      expect(await trash.restore({ id: "a", place: "account" })).toEqual({ status: "signed_out" });
+      account.answer = "unreachable";
+      expect(await trash.restore({ id: "a", place: "account" })).toEqual({ status: "failed" });
+      account.answer = "missing";
+      expect(await trash.restore({ id: "a", place: "account" })).toEqual({ status: "failed" });
+    });
+  });
+
+  describe("erasing a note", () => {
+    it("erases a Local only note from this device's Trash", async () => {
+      await getDB().notes.add(note("a", { cloudStatus: "local" }));
+      await trash.moveToTrash({ id: "a", title: "a", place: "device" });
+      await trash.erase({ id: "a", title: "a", place: "device" });
+      expect(await listLocalTrash(A)).toEqual([]);
+      expect(account.calls).toEqual([]);
+    });
+
+    it("asks the account to erase a Synced or connected note", async () => {
+      await trash.erase({ id: "a", title: "Plan", place: "account" });
+      expect(account.calls).toEqual(["erase a"]);
+    });
+
+    it("says why nothing was erased", async () => {
+      account.answer = "unreachable";
+      await expect(trash.erase({ id: "a", title: "Plan", place: "account" })).rejects.toThrow(
+        "Monotes couldn’t reach your account, so “Plan” wasn’t erased. Try again.",
+      );
+      account.answer = "signed_out";
+      await expect(trash.erase({ id: "a", title: "Plan", place: "account" })).rejects.toThrow(
+        "Your session has ended, so “Plan” wasn’t erased.",
+      );
+    });
+  });
+});
