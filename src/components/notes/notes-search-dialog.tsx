@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import Link from "next/link";
 import {
   Dialog,
@@ -21,9 +21,13 @@ import {
   CommandShortcut,
 } from "@/components/sodium/ui/command";
 import { HighlightedText } from "@/components/highlighted-text";
-import { summarizeSearchResult, UNTITLED_NOTE } from "@/lib/note-summary";
+import { summarizeNote, summarizeSearchResult, UNTITLED_NOTE } from "@/lib/note-summary";
 import { useNoteSearch } from "@/hooks/useNoteSearch";
 import { NOTE_SHORTCUTS, useNoteActions, type NoteAction } from "@/lib/note-actions";
+import { createTitleTooltip, showTitleOf, TitleTooltips, TitleTooltipTrigger } from "./title-tooltip";
+
+// The results share one tooltip for a title the row cuts off.
+const resultTitles = createTitleTooltip();
 
 interface NotesSearchDialogProps {
   open: boolean;
@@ -60,8 +64,18 @@ function SearchResults({
   const settled = !isLoading && searchQuery.trim() === query;
   const actions = settled ? matchingActions(noteActions, query) : [];
 
+  // The arrow keys choose a row while focus stays in the field, so the chosen row shows its title as a focused one
+  // would. It reads the row once the key has moved the choice; any other key is typing, which changes the rows.
+  const showChosenTitle = (event: KeyboardEvent<HTMLDivElement>) => {
+    const list = event.currentTarget;
+    const moves = ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) || (event.ctrlKey && /^[np]$/.test(event.key));
+    if (!moves) return showTitleOf(resultTitles, null);
+    requestAnimationFrame(() => showTitleOf(resultTitles, list.querySelector('[role="option"][aria-selected="true"]')));
+  };
+
   return (
-    <Command shouldFilter={false} label="Search notes" loop>
+    <TitleTooltips handle={resultTitles} beside='[data-slot="command-dialog"]' align="start">
+    <Command shouldFilter={false} label="Search notes" loop onKeyDown={showChosenTitle}>
       <CommandInput
         ref={inputRef}
         placeholder="Search notes..."
@@ -88,8 +102,10 @@ function SearchResults({
               // Previews run to three lines, so rows keep their height and the list scrolls instead.
               className="shrink-0 items-stretch type-body-sm"
             >
-              <Link
-                href={`/${note.id}`}
+              <TitleTooltipTrigger
+                handle={resultTitles}
+                title={summarizeNote(note.content, 40).title}
+                render={<Link href={`/${note.id}`} />}
                 tabIndex={-1}
                 onClick={(event) => {
                   // A modified click opens the note in a new tab and leaves this one, and the search, as they are.
@@ -102,7 +118,7 @@ function SearchResults({
                 className="-mx-(--menu-px) flex min-w-0 flex-1 border-b border-line-faint px-(--menu-px) py-2"
               >
                 <NoteRowSummary content={note.content} query={query} />
-              </Link>
+              </TitleTooltipTrigger>
             </CommandItem>
           ))}
         {/* What the open note can do, each with its shortcut. After the notes, so Enter on a new search still opens the
@@ -126,6 +142,7 @@ function SearchResults({
         </span>
       </CommandFooter>
     </Command>
+    </TitleTooltips>
   );
 }
 
@@ -196,7 +213,7 @@ function NoteRowSummary({ content, query }: { content: string; query: string }) 
   const { title, preview, titleMatch, snippet } = summarizeSearchResult(content, query, 40);
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="truncate text-text-1">
+      <span data-slot="note-title" className="truncate text-text-1">
         {titleMatch ? <HighlightedText {...titleMatch} /> : (title ?? UNTITLED_NOTE)}
       </span>
       {snippet ? (

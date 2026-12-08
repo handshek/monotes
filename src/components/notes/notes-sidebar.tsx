@@ -52,7 +52,7 @@ import { setCurrentOwner } from "@/lib/current-owner";
 import { LOCAL_OWNER } from "@/lib/local-db";
 import { useNoteList, type NoteListEntry } from "@/hooks/useNoteList";
 import { useOpenNewNote } from "@/hooks/use-open-new-note";
-import { noteTitle, summarizeNote, UNTITLED_NOTE } from "@/lib/note-summary";
+import { noteTitle, summarizeNote, UNTITLED_NOTE, type NoteSummary } from "@/lib/note-summary";
 import { Authenticated, Unauthenticated, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useRouter, usePathname } from "next/navigation";
@@ -66,10 +66,14 @@ import { downloadNote } from "@/lib/note-export";
 import { notePlace, purgeLocalTrash, type NotePlace, type TrashTarget } from "@/lib/trash";
 import { useNoteTrash } from "@/hooks/useNoteTrash";
 import { useIdle } from "@/hooks/use-idle";
+import { createTitleTooltip, TitleTooltips, TitleTooltipTrigger } from "./title-tooltip";
 import dynamic from "next/dynamic";
 
 // Search loads once the page is idle, or at once when opened, so a note is editable before its code arrives.
 const NotesSearchDialog = dynamic(() => import("./notes-search-dialog"), { ssr: false });
+
+// The sidebar's rows share one tooltip for a title the row cuts off.
+const rowTitles = createTitleTooltip();
 
 const DELETE_EFFECT: Record<NotePlace, string> = {
   device: "It moves to Trash on this device, with any Kept text, and is erased 30 days later.",
@@ -303,11 +307,13 @@ export default function NotesSidebar() {
             <h2 className="px-inset pt-3 pb-1 type-micro text-text-3">Notes</h2>
           )}
           {notes.length === 0 ? null : (
-            <ItemGroup variant="plain" aria-label="Notes">
-              {notes.map((n) => (
-                <NoteRow key={n.id} id={n.id} content={n.content} selected={currentNoteId === n.id} actions={rowActions} />
-              ))}
-            </ItemGroup>
+            <TitleTooltips handle={rowTitles} beside='[data-slot="item"]'>
+              <ItemGroup variant="plain" aria-label="Notes">
+                {notes.map((n) => (
+                  <NoteRow key={n.id} id={n.id} content={n.content} selected={currentNoteId === n.id} actions={rowActions} />
+                ))}
+              </ItemGroup>
+            </TitleTooltips>
           )}
         </SidebarContent>
         <SidebarFooter>
@@ -420,16 +426,25 @@ const NoteRow = memo(function NoteRow({
   selected,
   actions,
 }: RowNote & { selected: boolean; actions: NoteRowActions }) {
+  const { title, preview } = summarizeNote(content);
   return (
     <Item size="sm" selected={selected} className="group/note">
       <ItemTitle className="min-w-0 flex-1">
-        <ItemLink
-          href={`/${id}`}
-          aria-current={selected ? "page" : undefined}
-          onClick={(e) => actions.click(e, id)}
+        <TitleTooltipTrigger
+          handle={rowTitles}
+          title={title}
+          // The row's hover wash and focus ring look for the link by this slot.
+          data-slot="item-link"
+          render={
+            <ItemLink
+              href={`/${id}`}
+              aria-current={selected ? "page" : undefined}
+              onClick={(e) => actions.click(e, id)}
+            />
+          }
         >
-          <NoteRowLabel content={content} />
-        </ItemLink>
+          <NoteRowLabel title={title} preview={preview} />
+        </TitleTooltipTrigger>
       </ItemTitle>
       <ItemActions>
         <DropdownMenu modal={false}>
@@ -438,7 +453,7 @@ const NoteRow = memo(function NoteRow({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Options for ${noteTitle(content)}`}
+                aria-label={`Options for ${title ?? UNTITLED_NOTE}`}
                 // Hidden until the row is hovered or focused, but only where a pointer can hover: a tablet, or a
                 // phone turned sideways, gets the docked sidebar and would never see the button.
                 className="md:[@media(hover:hover)]:opacity-0 md:group-hover/note:opacity-100 md:group-focus-within/note:opacity-100 md:data-popup-open:opacity-100"
@@ -467,12 +482,11 @@ const NoteRow = memo(function NoteRow({
 });
 
 /** A note's title in ink, then the start of its text, muted, on the same line. */
-function NoteRowLabel({ content }: { content: string | undefined }) {
-  const { title, preview } = summarizeNote(content);
+function NoteRowLabel({ title, preview }: NoteSummary) {
   if (!title) return <span className="text-text-3">{UNTITLED_NOTE}</span>;
   return (
     <>
-      <span className="text-text-1">{title}</span>
+      <span data-slot="note-title" className="text-text-1">{title}</span>
       {preview && (
         <>
           {" "}
