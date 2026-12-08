@@ -28,6 +28,16 @@ body {
   caret-color: var(--caret);
 }
 
+/* A picture taken once per theme, such as the landing page's screenshot of the
+   editor: only the one that matches the theme in use is shown. */
+.theme-dark-only,
+[data-theme="dark"] .theme-light-only {
+  display: none;
+}
+[data-theme="dark"] .theme-dark-only {
+  display: block;
+}
+
 /* == Touch ==
    Rules for a phone that a mouse never notices. Sodium already keeps hover to
    devices that hover and clears the tap flash on its own controls; these cover

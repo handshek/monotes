@@ -20,7 +20,7 @@ export async function createNote(page: Page) {
   await page.goto("/");
   // A first visit shows the landing page; later visits show the note list.
   await page
-    .getByRole("link", { name: "Start a note (no sign-up)", exact: true })
+    .getByRole("link", { name: "Open a blank note", exact: true })
     .first()
     .or(page.getByRole("button", { name: "Create new note", exact: true }))
     .click();
