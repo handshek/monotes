@@ -31,7 +31,10 @@ import { markEditorReady } from "@/hooks/use-idle";
 import { agentMarks } from "@/lib/collab/agent-marks";
 import { CollabSession, type SessionStatus } from "@/lib/collab/session";
 import type { RestoreReadiness } from "./note-history-dialog";
-import { endConnection, forgetLocalNote, markConnected, type EditorText } from "@/lib/collab/store";
+import { endConnection, markConnected, type EditorText } from "@/lib/collab/store";
+import { getNote } from "@/lib/local-notes";
+import { noteTitle } from "@/lib/note-summary";
+import { useNoteTrash, useTrashedToast } from "@/hooks/useNoteTrash";
 import { api } from "../../../convex/_generated/api";
 import { convexTransport } from "@/lib/collab/transport";
 
@@ -91,6 +94,9 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
   const { settings } = useEditorSettings();
   const { typed } = useQuietChrome();
   const { registerSync, unregisterSync } = useNoteSync();
+  const trash = useNoteTrash();
+  const toastTrashed = useTrashedToast(trash);
+  const [removing, setRemoving] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   // Where the layout keeps Vim's command line; on the page before the editor is made.
@@ -324,6 +330,24 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
     }
   }, [convex, noteId, epoch]);
 
+  /*
+   * The note was deleted on another device. If the account still holds it in
+   * its Trash, this device forgets its copy; if the account's copy is already
+   * erased, this copy is the only one, so it goes to this device's Trash.
+   */
+  const removeFromDevice = async () => {
+    setRemoving(true);
+    try {
+      const target = { id: noteId, title: noteTitle((await getNote(noteId))?.content ?? fallbackText), place: "connected" as const };
+      const trashedTo = await trash.removeDeletedCopy(target);
+      if (trashedTo === "device") toastTrashed(target, trashedTo);
+      router.push("/");
+    } catch (error) {
+      toast.fail(error instanceof Error ? error.message : "Couldn’t remove this note from this device. Try again.");
+      setRemoving(false);
+    }
+  };
+
   const flushForRestore = useCallback(async (): Promise<RestoreReadiness> => {
     const session = sessionRef.current;
     if (!session) return { ok: false, reason: "unsent" };
@@ -409,10 +433,8 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={async () => {
-                  await forgetLocalNote(noteId);
-                  router.push("/");
-                }}
+                disabled={removing}
+                onClick={removeFromDevice}
               >
                 Remove from this device
               </Button>

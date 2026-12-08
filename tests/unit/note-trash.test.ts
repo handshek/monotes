@@ -238,6 +238,84 @@ describe("NoteTrash", () => {
     });
   });
 
+  describe("removing this device's copy of a note deleted elsewhere", () => {
+    const deletedElsewhere = async () => {
+      const db = getDB();
+      await db.notes.add(note("c", { content: "# Plan\nsent", collab: { epoch: "e1" } }));
+      // The open tab kept what it hadn't sent when it learned of the deletion.
+      await db.recoveries.add({ noteId: "c", text: "# Plan\nsent and typed", reason: "deleted", createdAt: 1 });
+      await db.collabClients.put({
+        noteId: "c",
+        clientId: "tab",
+        epoch: "e1",
+        version: 3,
+        text: "# Plan\nsent",
+        confirmedSeq: 0,
+        unconfirmed: [{ seq: 1, changes: JSON.stringify([11, [0, " and unsent"]]) }],
+        updatedAt: 1,
+      });
+    };
+
+    it("moves the copy to this device's Trash when the account's copy is already erased", async () => {
+      const db = getDB();
+      await deletedElsewhere();
+      account.answer = "missing";
+
+      expect(await trash.removeDeletedCopy({ id: "c", title: "Plan" })).toBe("device");
+
+      expect(account.calls).toEqual(["remove c"]);
+      expect(await db.notes.get("c")).toBeUndefined();
+      expect(await db.collabClients.count()).toBe(0);
+      const [entry] = await listLocalTrash(A);
+      expect(entry.note).toMatchObject({ content: "# Plan\nsent", cloudStatus: "local" });
+      expect(entry.note.collab).toBeUndefined();
+      expect(entry.kept.map((kept) => kept.text)).toEqual(["# Plan\nsent and typed", "# Plan\nsent and unsent"]);
+
+      // Undo puts it back as a Local only note, with its Kept text.
+      expect(await trash.restore({ id: "c", place: "device" })).toEqual({ status: "restored", connected: false });
+      expect(await db.notes.get("c")).toMatchObject({ content: "# Plan\nsent", cloudStatus: "local" });
+      expect(await db.recoveries.count()).toBe(2);
+    });
+
+    it("forgets the copy when the note waits in the account's Trash", async () => {
+      const db = getDB();
+      await deletedElsewhere();
+
+      expect(await trash.removeDeletedCopy({ id: "c", title: "Plan" })).toBe("account");
+
+      expect(await db.notes.get("c")).toBeUndefined();
+      expect(await db.collabClients.count()).toBe(0);
+      expect(await listLocalTrash(A)).toEqual([]);
+    });
+
+    it("keeps the copy offline, before the account is asked", async () => {
+      await deletedElsewhere();
+      online = false;
+      await expect(trash.removeDeletedCopy({ id: "c", title: "Plan" })).rejects.toThrow(
+        "You’re offline, so “Plan” stays on this device.",
+      );
+      expect(account.calls).toEqual([]);
+      expect(await getDB().notes.get("c")).toBeDefined();
+    });
+
+    it("keeps the copy when the account can't be reached, refuses or the session has ended", async () => {
+      await deletedElsewhere();
+      for (const answer of ["unreachable", "forbidden"] as const) {
+        account.answer = answer;
+        await expect(trash.removeDeletedCopy({ id: "c", title: "Plan" })).rejects.toThrow(
+          "Monotes couldn’t reach your account, so “Plan” stays on this device. Try again.",
+        );
+      }
+      account.answer = "signed_out";
+      await expect(trash.removeDeletedCopy({ id: "c", title: "Plan" })).rejects.toThrow(
+        "Your session has ended, so “Plan” stays on this device.",
+      );
+      expect(await getDB().notes.get("c")).toBeDefined();
+      expect(await getDB().recoveries.count()).toBe(1);
+      expect(await listLocalTrash(A)).toEqual([]);
+    });
+  });
+
   describe("restoring a note", () => {
     it("puts a Local only note back from this device's Trash", async () => {
       await getDB().notes.add(note("a", { cloudStatus: "local" }));

@@ -1,4 +1,4 @@
-import { devices, expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { devices, expect, test, type APIRequestContext, type Browser, type Locator, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -984,6 +984,93 @@ test("deleting a connected note that another device erased keeps this device's c
   await notes.filter({ hasText: "Launch checklist" }).click();
   await expect(editor(page)).toContainText("only on this device now");
   await expect(syncStatus(page)).toHaveText("Local only");
+});
+
+/* Another device signs in, deletes the note from its list, and with `erase` also erases it from the account's Trash. */
+async function deleteOnAnotherDevice(browser: Browser, email: string, title: string, erase: boolean) {
+  const otherContext = await browser.newContext();
+  try {
+    await otherContext.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
+    const other = await otherContext.newPage();
+    await signIn(other, "deleted-elsewhere", email);
+    const otherRow = other.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem").filter({ hasText: title });
+    await otherRow.hover();
+    await otherRow.getByRole("button", { name: "Options" }).click();
+    await other.getByRole("menuitem", { name: "Delete" }).click();
+    await other.getByRole("alertdialog").getByRole("button", { name: "Delete note" }).click();
+    await expect(otherRow).toHaveCount(0);
+    if (!erase) return;
+    await other.getByRole("button", { name: "Trash", exact: true }).click();
+    const erased = other.getByRole("list", { name: "Deleted notes" }).getByRole("listitem").filter({ hasText: title });
+    await erased.getByRole("button", { name: "Delete forever" }).click();
+    await other.getByRole("alertdialog").getByRole("button", { name: "Delete forever" }).click();
+    await expect(other.getByText("Trash is empty")).toBeVisible();
+  } finally {
+    await otherContext.close();
+  }
+}
+
+/* Open a new connected note on this device and keep it open. */
+async function openConnectedNote(page: Page, label: string, text: string) {
+  const email = await signIn(page, label);
+  const id = await createNote(page);
+  await editor(page).fill(text);
+  await waitForStoredContent(page, id, text);
+  await allowAgents(page);
+  await page.keyboard.press("Escape");
+  await expect(sharingStatus(page)).toHaveText("Live");
+  return email;
+}
+
+test("removing an open connected note that another device erased keeps this device's copy in its Trash", async ({ page, browser }, testInfo) => {
+  const email = await openConnectedNote(page, "removed-erased", "Field notes\nonly on this device now");
+  await deleteOnAnotherDevice(browser, email, "Field notes", true);
+
+  // The open note learns it was deleted. This device's copy is now the only one.
+  const notice = page.getByRole("alert").filter({ hasText: "Note deleted" });
+  await expect(notice).toBeVisible({ timeout: 15_000 });
+  await notice.getByRole("button", { name: "Remove from this device" }).click();
+  await expect(
+    page.getByText("Moved “Field notes” to this device’s Trash. Its copy in your account was already deleted."),
+  ).toBeVisible();
+  await capture(page, testInfo, "remove-erased-elsewhere-toast");
+  await expect(page).toHaveURL(/\/$/);
+  const notes = page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem");
+  await expect(notes.filter({ hasText: "Field notes" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  const trashed = page.getByRole("list", { name: "Deleted notes" }).getByRole("listitem");
+  await expect(trashed).toHaveCount(1);
+  await expect(trashed.first()).toContainText("Field notes");
+  await expect(trashed.first()).toContainText("Local only");
+  await trashed.first().getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Trash is empty")).toBeVisible();
+  await notes.filter({ hasText: "Field notes" }).click();
+  await expect(editor(page)).toContainText("only on this device now");
+  await expect(syncStatus(page)).toHaveText("Local only");
+});
+
+test("removing an open connected note that another device deleted leaves it restorable from the account's Trash", async ({ page, browser }) => {
+  const email = await openConnectedNote(page, "removed-trashed", "Reading list\nstill in the account");
+  await deleteOnAnotherDevice(browser, email, "Reading list", false);
+
+  const notice = page.getByRole("alert").filter({ hasText: "Note deleted" });
+  await expect(notice).toBeVisible({ timeout: 15_000 });
+  await notice.getByRole("button", { name: "Remove from this device" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  const notes = page.getByRole("list", { name: "Notes", exact: true }).getByRole("listitem");
+  await expect(notes.filter({ hasText: "Reading list" })).toHaveCount(0);
+
+  // The account's Trash holds it, so this device's Trash doesn't list it a second time.
+  await page.getByRole("button", { name: "Trash", exact: true }).click();
+  const trashed = page.getByRole("list", { name: "Deleted notes" }).getByRole("listitem");
+  await expect(trashed).toHaveCount(1);
+  await expect(trashed.first()).toContainText("Reading list");
+  await expect(trashed.first()).toContainText("Connected");
+  await trashed.first().getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Trash is empty")).toBeVisible();
+  await notes.filter({ hasText: "Reading list" }).click();
+  await expect(liveEditor(page)).toContainText("still in the account");
 });
 
 test("deleting the account signs out, keeps this device's notes as Local only, and signing in again starts empty", async ({ page }, testInfo) => {

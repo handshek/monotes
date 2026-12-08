@@ -3,7 +3,7 @@ import type { ConvexReactClient } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import { getDB, type NoteContent, type TrashedNote } from "@/lib/local-db";
-import { forgetLocalNote, queuedText } from "@/lib/collab/store";
+import { forgetLocalNote, unsentAsKept } from "@/lib/collab/store";
 import { noteTitle } from "@/lib/note-summary";
 import type { UploadQueue } from "@/lib/upload-queue";
 
@@ -36,13 +36,7 @@ export async function trashLocalNote(noteId: string, now = Date.now()) {
       delete copy.id;
       return copy;
     });
-    const texts = new Set([note.content, ...kept.map((record) => record.text)]);
-    for (const client of await db.collabClients.where("noteId").equals(noteId).toArray()) {
-      const text = client.unconfirmed.length > 0 ? queuedText(client) : null;
-      if (text === null || texts.has(text) || !text.trim()) continue;
-      texts.add(text);
-      kept.push({ noteId, text, reason: "unsent", createdAt: now });
-    }
+    kept.push(...(await unsentAsKept(noteId, [note.content, ...kept.map((record) => record.text)], now)));
     const localOnly: NoteContent = { ...note, cloudStatus: "local" };
     delete localOnly.cloudRevision;
     delete localOnly.collab;
@@ -190,11 +184,40 @@ export class NoteTrash {
       await trashLocalNote(id);
       return "device";
     }
+    return this.leaveAccount(id, here, {
+      offline: `You’re offline, so “${title}” wasn’t deleted. Connect to the internet to delete it from your account.`,
+      unreachable: `Monotes couldn’t reach your account, so “${title}” wasn’t deleted. Try again.`,
+      signedOut: `Your session has ended, so “${title}” wasn’t deleted. Sign in again to delete it from your account. Until then it stays on this device.`,
+    });
+  }
+
+  /*
+   * Remove this device's copy of a connected note another device deleted.
+   * The account says whether it still holds the note in its Trash: if so this
+   * device forgets its copy, and if the account's copy is already erased this
+   * device's copy, its Kept text and unsent text go to this device's Trash.
+   */
+  async removeDeletedCopy({ id, title }: Pick<TrashTarget, "id" | "title">): Promise<TrashedTo> {
+    return this.leaveAccount(id, true, {
+      offline: `You’re offline, so “${title}” stays on this device. Connect to the internet to remove it.`,
+      unreachable: `Monotes couldn’t reach your account, so “${title}” stays on this device. Try again.`,
+      signedOut: `Your session has ended, so “${title}” stays on this device. Sign in again to remove it.`,
+    });
+  }
+
+  /*
+   * Delete a Synced or connected note in the account, then let go of this
+   * device's copy. Throws with the matching reason, keeping the copy, when
+   * the account can't confirm.
+   */
+  private async leaveAccount(
+    id: string,
+    here: boolean | undefined,
+    reasons: { offline: string; unreachable: string; signedOut: string },
+  ): Promise<TrashedTo> {
     // The server confirms first: agent access ends, and the account forgets
     // the note, only once it does, so nothing leaves this device before then.
-    if (!this.isOnline()) {
-      throw new Error(`You’re offline, so “${title}” wasn’t deleted. Connect to the internet to delete it from your account.`);
-    }
+    if (!this.isOnline()) throw new Error(reasons.offline);
     // Only an account that confirms it holds the note in its Trash lets this
     // device forget its copy. One that holds no restorable copy (deleted and
     // erased elsewhere, or never uploaded) leaves this device's copy as the
@@ -210,13 +233,9 @@ export class NoteTrash {
         return { status: here && (await trashLocalNote(id)) ? "device" : "nowhere" };
       })
       .catch(() => {
-        throw new Error(`Monotes couldn’t reach your account, so “${title}” wasn’t deleted. Try again.`);
+        throw new Error(reasons.unreachable);
       });
-    if (result.status === "signed_out") {
-      throw new Error(
-        `Your session has ended, so “${title}” wasn’t deleted. Sign in again to delete it from your account. Until then it stays on this device.`,
-      );
-    }
+    if (result.status === "signed_out") throw new Error(reasons.signedOut);
     return result.status;
   }
 

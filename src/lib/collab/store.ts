@@ -71,6 +71,23 @@ export function queuedText(record: CollabClientRecord): string | null {
   }
 }
 
+/*
+ * Text this device's tabs hadn't sent to a connected note, as Kept text,
+ * leaving out any text already in `known`. Call it inside the caller's
+ * transaction, before the note's client rows are deleted.
+ */
+export async function unsentAsKept(noteId: string, known: Iterable<string>, now: number): Promise<Omit<RecoveryRecord, "id">[]> {
+  const texts = new Set(known);
+  const kept: Omit<RecoveryRecord, "id">[] = [];
+  for (const client of await listClients(noteId)) {
+    const text = client.unconfirmed.length > 0 ? queuedText(client) : null;
+    if (text === null || texts.has(text) || !text.trim()) continue;
+    texts.add(text);
+    kept.push({ noteId, text, reason: "unsent", createdAt: now });
+  }
+  return kept;
+}
+
 function textOf(text: string) {
   return Text.of(text.split(/\r\n?|\n/));
 }

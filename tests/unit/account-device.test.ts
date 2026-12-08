@@ -58,4 +58,25 @@ describe("a deleted account's notes on this device", () => {
     expect(await db.collabClients.count()).toBe(0);
     expect(await db.trash.get("trashed")).toMatchObject({ owner: LOCAL_OWNER, note: { owner: LOCAL_OWNER } });
   });
+
+  it("keeps text a tab hadn't sent to a connected note as Kept text when its notes stay", async () => {
+    const db = getDB();
+    await db.notes.add(note("connected", A, { content: "sent", collab: { epoch: "e1" } }));
+    await db.collabClients.add({
+      noteId: "connected",
+      clientId: "c1",
+      epoch: "e1",
+      version: 1,
+      text: "sent",
+      confirmedSeq: 0,
+      unconfirmed: [{ seq: 1, changes: JSON.stringify([4, [0, " and unsent"]]) }],
+      updatedAt: 1,
+    });
+    await releaseAccountNotes(A, { remove: false });
+    expect(await db.collabClients.count()).toBe(0);
+    expect(await db.notes.get("connected")).toMatchObject({ owner: LOCAL_OWNER, content: "sent" });
+    expect((await db.recoveries.toArray()).map(({ noteId, text, reason }) => ({ noteId, text, reason }))).toEqual([
+      { noteId: "connected", text: "sent and unsent", reason: "unsent" },
+    ]);
+  });
 });
