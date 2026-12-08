@@ -1,6 +1,18 @@
 import Dexie from "dexie";
-import { getDB, type TrashedNote } from "@/lib/local-db";
+import type { ConvexReactClient } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "../../convex/_generated/api";
+import { getDB, type NoteContent, type TrashedNote } from "@/lib/local-db";
 import { forgetLocalNote } from "@/lib/collab/store";
+import { noteTitle } from "@/lib/note-summary";
+import type { UploadQueue } from "@/lib/upload-queue";
+
+/*
+ * The Trash, wherever a note lives. A Local only note waits in this device's
+ * Trash; a Synced or connected note waits in the account's (docs/adr/0003).
+ * Callers name the note and where it lives; this module decides which Trash
+ * that means and what the person is told when it can't be done.
+ */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -63,4 +75,141 @@ export async function listLocalTrash(owner: string, now = Date.now()): Promise<T
     .reverse()
     .toArray();
   return entries.filter((entry) => entry.purgeAt > now);
+}
+
+/* Where a note lives, which decides which Trash it goes to and what deleting it does. */
+export type NotePlace = "device" | "account" | "connected";
+
+/* A note this device doesn't hold is only in the account. */
+export function notePlace(note: Pick<NoteContent, "collab" | "cloudStatus"> | null | undefined): NotePlace {
+  return note?.collab ? "connected" : note?.cloudStatus === "local" ? "device" : "account";
+}
+
+export type AccountTrashList = FunctionReturnType<typeof api.deletion.listDeletedNotes>;
+
+/* A deleted note as the Trash lists it. */
+export interface TrashEntry {
+  id: string;
+  title: string;
+  place: NotePlace;
+  deletedAt: number;
+  purgeAt: number;
+}
+
+/*
+ * One owner's Trash: this device's entries, then the account's when they
+ * belong to that owner, most recently deleted first. An account note whose
+ * erasure time has passed is left out even before the server erases it.
+ */
+export function trashEntries(owner: string, device: TrashedNote[], account: AccountTrashList | undefined, now: number): TrashEntry[] {
+  const fromDevice: TrashEntry[] = device.map((entry) => ({
+    id: entry.id,
+    title: noteTitle(entry.note.content),
+    place: "device",
+    deletedAt: entry.deletedAt,
+    purgeAt: entry.purgeAt,
+  }));
+  const fromAccount: TrashEntry[] =
+    account && account.account === owner
+      ? account.notes
+          .filter((note) => note.purgeAt > now)
+          .map((note) => ({
+            id: note.noteId,
+            title: noteTitle(note.head),
+            place: note.connected ? "connected" : "account",
+            deletedAt: note.deletedAt,
+            purgeAt: note.purgeAt,
+          }))
+      : [];
+  return [...fromDevice, ...fromAccount].sort((a, b) => b.deletedAt - a.deletedAt);
+}
+
+/* The account's Trash, as the server offers it. */
+export interface AccountTrash {
+  /* Move a Synced or connected note to the account's Trash. Every agent grant on it ends. */
+  remove(noteId: string): Promise<FunctionReturnType<typeof api.collab.deleteCloudNote>>;
+  restore(noteId: string): Promise<FunctionReturnType<typeof api.deletion.restoreNote>>;
+  /* Erase a note in the account's Trash now instead of at the end of its window. */
+  erase(noteId: string): Promise<FunctionReturnType<typeof api.deletion.deleteForever>>;
+}
+
+export function convexAccountTrash(client: Pick<ConvexReactClient, "mutation">): AccountTrash {
+  return {
+    remove: (noteId) => client.mutation(api.collab.deleteCloudNote, { noteId }),
+    restore: (noteId) => client.mutation(api.deletion.restoreNote, { noteId }),
+    erase: (noteId) => client.mutation(api.deletion.deleteForever, { noteId }),
+  };
+}
+
+export interface TrashTarget {
+  id: string;
+  /* The note's title, for what the person is told. */
+  title: string;
+  place: NotePlace;
+  /* Whether this device holds a copy, or only the account does. */
+  here?: boolean;
+}
+
+export type RestoreResult = { status: "restored"; connected: boolean } | { status: "signed_out" } | { status: "failed" };
+
+/*
+ * Moves notes to the Trash they belong in, restores them and erases them.
+ * Moving and erasing throw an Error whose message says why nothing happened,
+ * so a dialog can stay open and show it.
+ */
+export class NoteTrash {
+  constructor(
+    private account: AccountTrash,
+    private uploads: Pick<UploadQueue, "deleteFromCloud">,
+    private isOnline: () => boolean = () => navigator.onLine,
+  ) {}
+
+  async moveToTrash({ id, title, place, here }: TrashTarget): Promise<void> {
+    if (place === "device") {
+      await trashLocalNote(id);
+      return;
+    }
+    // The server confirms first: agent access ends, and the account forgets
+    // the note, only once it does, so nothing leaves this device before then.
+    if (!this.isOnline()) {
+      throw new Error(`You’re offline, so “${title}” wasn’t deleted. Connect to the internet to delete it from your account.`);
+    }
+    const result = await this.uploads
+      .deleteFromCloud(id, async () => {
+        const result = await this.account.remove(id);
+        if (result.status !== "signed_out" && here) await forgetLocalNote(id);
+        return result;
+      })
+      .catch(() => {
+        throw new Error(`Monotes couldn’t reach your account, so “${title}” wasn’t deleted. Try again.`);
+      });
+    if (result.status === "signed_out") {
+      throw new Error(
+        `Your session has ended, so “${title}” wasn’t deleted. Sign in again to delete it from your account. Until then it stays on this device.`,
+      );
+    }
+  }
+
+  async restore({ id, place }: Pick<TrashTarget, "id" | "place">): Promise<RestoreResult> {
+    if (place === "device") {
+      return (await restoreLocalNote(id)) ? { status: "restored", connected: false } : { status: "failed" };
+    }
+    const result = await this.account.restore(id).catch(() => null);
+    if (result?.status === "restored") return { status: "restored", connected: result.connected };
+    if (result?.status === "signed_out") return { status: "signed_out" };
+    return { status: "failed" };
+  }
+
+  async erase({ id, title, place }: TrashTarget): Promise<void> {
+    if (place === "device") {
+      await eraseLocalNote(id);
+      return;
+    }
+    const result = await this.account.erase(id).catch(() => {
+      throw new Error(`Monotes couldn’t reach your account, so “${title}” wasn’t erased. Try again.`);
+    });
+    if (result.status === "signed_out") {
+      throw new Error(`Your session has ended, so “${title}” wasn’t erased. Sign in again to erase it.`);
+    }
+  }
 }

@@ -53,35 +53,23 @@ import { LOCAL_OWNER } from "@/lib/local-db";
 import { useNoteList, type NoteListEntry } from "@/hooks/useNoteList";
 import { generateSlug } from "@/lib/ids";
 import { noteTitle, summarizeNote, UNTITLED_NOTE } from "@/lib/note-summary";
-import { Authenticated, Unauthenticated, useMutation, useQuery } from "convex/react";
+import { Authenticated, Unauthenticated, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useRouter, usePathname } from "next/navigation";
 import { api } from "../../../convex/_generated/api";
 import { useNoteSync } from "@/contexts/note-sync-context";
-import { useUploadQueue } from "@/contexts/upload-queue-context";
 import LocalNotesOffer from "./local-notes-offer";
 import FeedbackLink from "./feedback-link";
 import { LegalLinks } from "@/components/legal/legal-links";
-import { forgetLocalNote } from "@/lib/collab/store";
 import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import { downloadNote } from "@/lib/note-export";
-import { purgeLocalTrash, restoreLocalNote, trashLocalNote } from "@/lib/trash";
+import { notePlace, purgeLocalTrash, type NotePlace, type TrashTarget } from "@/lib/trash";
+import { useNoteTrash } from "@/hooks/useNoteTrash";
 import { useIdle } from "@/hooks/use-idle";
 import dynamic from "next/dynamic";
 
 // Search loads once the page is idle, or at once when opened, so a note is editable before its code arrives.
 const NotesSearchDialog = dynamic(() => import("./notes-search-dialog"), { ssr: false });
-
-/* Where a note lives, which decides what deleting it does: Local only, in the account, or connected for agents. */
-type NotePlace = "device" | "account" | "connected";
-
-interface DeleteTarget {
-  id: string;
-  title: string;
-  place: NotePlace;
-  /* Whether this device holds a copy, or only the account does. */
-  here: boolean;
-}
 
 const DELETE_EFFECT: Record<NotePlace, string> = {
   device: "It moves to Trash on this device, with any Kept text, and is erased 30 days later.",
@@ -105,11 +93,9 @@ export default function NotesSidebar() {
   // Crossing the phone breakpoint rebuilds the sidebar, so what opened search can be gone by the time it closes.
   const findSearchOpener = () =>
     searchOpener.current?.isConnected ? searchOpener.current : searchTrigger.current;
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TrashTarget | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const deleteCloudNote = useMutation(api.collab.deleteCloudNote);
-  const restoreCloudNote = useMutation(api.deletion.restoreNote);
-  const queue = useUploadQueue();
+  const trash = useNoteTrash();
 
   const { notes = [] } = useNoteList();
   const idle = useIdle();
@@ -215,49 +201,21 @@ export default function NotesSidebar() {
 
   const askToDelete = async (entry: RowNote) => {
     const note = await getNote(entry.id);
-    const place: NotePlace = note?.collab ? "connected" : note?.cloudStatus === "local" ? "device" : "account";
-    setDeleteTarget({ id: entry.id, title: noteTitle(note?.content ?? entry.content), place, here: !!note });
+    setDeleteTarget({ id: entry.id, title: noteTitle(note?.content ?? entry.content), place: notePlace(note), here: !!note });
     setDeleteOpen(true);
   };
 
   // A refusal is thrown, so the dialog stays open and says why nothing was deleted.
-  const undoDelete = async ({ id, title, place }: DeleteTarget) => {
-    const restored =
-      place === "device"
-        ? await restoreLocalNote(id)
-        : await restoreCloudNote({ noteId: id }).then(
-            (result) => result.status === "restored",
-            () => false,
-          );
-    if (restored) toast.success(`Restored “${title}”.`, { id: `note-deleted-${id}` });
+  const undoDelete = async (target: TrashTarget) => {
+    const { id, title } = target;
+    const { status } = await trash.restore(target);
+    if (status === "restored") toast.success(`Restored “${title}”.`, { id: `note-deleted-${id}` });
     else toast.fail(`Couldn’t restore “${title}”. Find it in Trash.`, { id: `note-deleted-${id}` });
   };
 
-  const handleDeleteNote = async (target: DeleteTarget) => {
-    const { id, title, place, here } = target;
-    if (place === "device") {
-      await trashLocalNote(id);
-    } else {
-      // The server confirms first: agent access ends, and the account forgets
-      // the note, only once it does, so nothing leaves this device before then.
-      if (!navigator.onLine) {
-        throw new Error(`You’re offline, so “${title}” wasn’t deleted. Connect to the internet to delete it from your account.`);
-      }
-      const result = await queue
-        .deleteFromCloud(id, async () => {
-          const result = await deleteCloudNote({ noteId: id });
-          if (result.status !== "signed_out" && here) await forgetLocalNote(id);
-          return result;
-        })
-        .catch(() => {
-          throw new Error(`Monotes couldn’t reach your account, so “${title}” wasn’t deleted. Try again.`);
-        });
-      if (result.status === "signed_out") {
-        throw new Error(
-          `Your session has ended, so “${title}” wasn’t deleted. Sign in again to delete it from your account. Until then it stays on this device.`,
-        );
-      }
-    }
+  const handleDeleteNote = async (target: TrashTarget) => {
+    const { id, title } = target;
+    await trash.moveToTrash(target);
     // On a phone the drawer would cover the toast and its Undo.
     setOpenMobile(false);
     toast(`Moved “${title}” to Trash.`, {
