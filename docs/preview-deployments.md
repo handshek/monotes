@@ -1,16 +1,16 @@
 # Preview deployments
 
-Every push to a pull request's branch gets a Vercel preview with its own Convex backend. Open it from the Vercel check or the Vercel bot's comment on the pull request. Previews sit behind Vercel's login, so only members of the Vercel team can open them.
+Every push to a pull request's branch gets a Vercel preview, backed by one Convex preview deployment that all previews share. Open it from the Vercel check or the Vercel bot's comment on the pull request. Previews sit behind Vercel's login, so only members of the Vercel team can open them.
 
 ## What a preview has
 
 - The pull request's frontend, built by Vercel.
-- A Convex preview deployment named after the branch, with the branch's functions and schema. It starts empty and keeps its data across pushes to the same branch. Convex deletes it 5 days after creation on the free plan (14 days on paid plans). The next push makes a new one.
+- The shared Convex preview deployment, `shared-preview`, with the functions and schema of whichever branch built last. Previews share its data, so a preview can break when another branch changes the schema; push the branch again to put its own functions back. Convex deletes it 5 days after creation on the free plan (14 days on paid plans), and the next preview build makes a new one.
 - Password sign-in with test accounts, because Google sign-in can't work here. Each preview has its own `.convex.site` callback host, and Google accepts only the redirect URIs listed in advance. The sign-in page offers `alice@test.local` and `bob@test.local`, and takes any other email. Every account uses the password `test-password-1234` and is created on first use.
 
 ## How it's set up
 
-The build command stays `bunx convex deploy --cmd 'bun run build'`. Convex reads which kind of key `CONVEX_DEPLOY_KEY` holds: a production key deploys production, and a preview key creates or updates the preview deployment for the branch Vercel is building.
+`vercel.json` sets the build command to `scripts/vercel-build.sh`, which overrides the command in Vercel's dashboard. In Production it runs `bunx convex deploy --cmd 'bun run build'` with the production key. In Preview it adds `--preview-create shared-preview`, so the preview key updates the one shared deployment instead of creating one per branch.
 
 | Where | Variable | Environments | Value |
 | --- | --- | --- | --- |
@@ -32,5 +32,5 @@ Password sign-in needs both flags, and production has neither:
 
 ## Limits
 
-- The free Convex plan allows 40 deployments per team, and each open branch that Vercel builds holds one until it expires. With many open pull requests, older previews may need deleting in the Convex dashboard before new ones build.
+- The free Convex plan allows 40 deployments per team, counting every project's production and dev deployments. One deployment per branch used them all up in December 2026, and preview builds failed with `DeploymentQuotaReached`, so all previews now share one.
 - The agent API needs `MONOTES_AGENT_PROXY_SECRET` on both sides once that check lands. Set a preview-only value in Vercel's Preview environment and in the Convex preview defaults, or leave it unset and the agent API answers 503 on previews.
