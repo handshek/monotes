@@ -81,7 +81,8 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
 });
 
-test("the chrome goes quiet while typing and returns by itself after a pause", async ({ page }) => {
+test("the chrome goes quiet while typing and returns by itself after a pause", async ({ page, isMobile }) => {
+  test.skip(isMobile, "A phone's chrome is one bar; phone-bar.spec.ts checks it going quiet");
   await createNote(page);
   await page.keyboard.type("Typing clears the chrome.", { delay: 20 });
   await expect(navbar(page)).not.toHaveCSS("opacity", "1");
@@ -107,7 +108,8 @@ test("a screen reader gets the note's sync state and Vim mode by name, and the s
   else await expect(vimMode(page)).toHaveText("Insert");
 });
 
-test("reduced motion changes the chrome without a transition", async ({ page }) => {
+test("reduced motion changes the chrome without a transition", async ({ page, isMobile }) => {
+  test.skip(isMobile, "A phone's chrome is one bar; phone-bar.spec.ts checks it under reduced motion");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await createNote(page);
   for (const part of [hud(page), hud(page).locator("> div"), icons(page)]) {
@@ -119,32 +121,32 @@ test("reduced motion changes the chrome without a transition", async ({ page }) 
   await expect(icons(page)).toHaveCSS("opacity", "0");
 });
 
-test("on a phone the status line fits, Vim is off and the actions are a tap away", async ({ page, isMobile }) => {
+test("on a phone the bar fits, Vim is off and the actions are a tap away", async ({ page, isMobile }) => {
   test.skip(!isMobile, "phone only");
   await createNote(page);
   await editor(page).fill("A note on a phone, long enough to count.");
-  await expectHudOnColumn(page);
+  const bar = page.locator('[data-slot="thumb-bar"]');
+  await expect(hud(page)).toBeHidden();
   await expect(vimMode(page)).toHaveCount(0);
-  await expect(hud(page).getByRole("status", { name: "Sync status", exact: true })).toHaveText("Local only");
-  await expect(hud(page)).toContainText("9 words");
+  await expect(bar.getByRole("status", { name: "Sync status", exact: true })).toHaveText("Local only");
   // Nothing pushes the page sideways.
   const width = (await windowSize(page)).width;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  const at = await box(hud(page));
+  const at = await box(bar);
   expect(at.left).toBeGreaterThanOrEqual(0);
   expect(at.right).toBeLessThanOrEqual(width);
 
-  // Typing hides the icons; with no pointer to move, a touch or the pause brings them back.
-  await expect(icons(page)).toHaveCSS("opacity", "0");
-  for (const button of await toolbar(page).getByRole("button").all()) {
+  // Typing mutes the bar, but its buttons stay where a thumb finds them.
+  await expect(bar).toHaveAttribute("data-muted", "true");
+  for (const button of await bar.getByRole("button").all()) {
     const size = await box(button);
     expect(size.right - size.left).toBeGreaterThanOrEqual(44);
     expect(size.bottom - size.top).toBeGreaterThanOrEqual(44);
   }
-  await toolbar(page).getByRole("button", { name: "Preview Markdown" }).tap();
-  await expect(icons(page)).toHaveCSS("opacity", "1");
+  await bar.getByRole("button", { name: "Preview Markdown" }).tap();
+  await expect(bar).not.toHaveAttribute("data-muted", "true");
   await expect(preview(page)).toBeVisible();
-  await toolbar(page).getByRole("button", { name: "Back to editing" }).tap();
+  await bar.getByRole("button", { name: "Back to editing" }).tap();
   await expect(editor(page)).toBeVisible();
 });
 

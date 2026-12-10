@@ -82,7 +82,8 @@ for (const entry of ["home", "direct"] as const) {
 
 /* Every way to start a note, from the home page, where each is on offer. */
 const entryPoints = {
-  "navbar button": (page: Page) => page.getByRole("navigation").getByRole("button", { name: "New note", exact: true }),
+  // The top bar's, or on a phone's note, where there is no top bar, the bottom bar's.
+  "navbar button": (page: Page) => page.locator('[data-slot="app-bar"], [data-slot="thumb-bar"]').getByRole("button", { name: "New note", exact: true }),
   "sidebar NEW NOTE": (page: Page) => page.getByRole("button", { name: "New Note", exact: true }),
   "note list button": (page: Page) => page.getByRole("button", { name: "Create new note", exact: true }),
   "empty list button": (page: Page) => page.getByRole("button", { name: "Create your first note", exact: true }),
@@ -146,7 +147,7 @@ test("a new note nothing is typed into shows up neither in the sidebar nor in se
   const kept = await createNote(page);
   await editor(page).fill("Already written.");
   await waitForStoredContent(page, kept, "Already written.");
-  await page.getByRole("navigation").getByRole("button", { name: "New note", exact: true }).click();
+  await page.getByRole("button", { name: "New note", exact: true }).click();
   await expect(page).not.toHaveURL(new RegExp(`/${kept}$`));
   await expect(editor(page)).toBeFocused();
   const fresh = new URL(page.url()).pathname.slice(1);

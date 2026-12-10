@@ -22,6 +22,7 @@ export default function Navbar() {
 
   return (
     <nav
+      data-slot="app-bar"
       // Fades while someone types (see QuietChromeProvider); focus from anywhere brings it back.
       onFocus={reveal}
       className={cn(

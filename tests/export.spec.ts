@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
-import { capture, createNote, editor, openSidebar, waitForStoredContent } from "./notes-helpers";
+import { capture, createNote, editor, openSettings, openSidebar, waitForStoredContent } from "./notes-helpers";
 
 async function writeNote(page: Page, text: string) {
   const id = await createNote(page);
@@ -10,15 +10,13 @@ async function writeNote(page: Page, text: string) {
   return id;
 }
 
-async function openBackupSettings(page: Page) {
-  await page.getByRole("button", { name: /^settings$/i }).click();
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  await expect(settings).toBeVisible();
+async function openBackupSettings(page: Page, isMobile: boolean) {
+  const settings = await openSettings(page, isMobile);
   await settings.getByRole("tab", { name: "Backup" }).click();
   return settings;
 }
 
-test("exports every note as Markdown files in one zip", async ({ page }, testInfo) => {
+test("exports every note as Markdown files in one zip", async ({ page, isMobile }, testInfo) => {
   await writeNote(page, "# Groceries\n- eggs");
   await writeNote(page, "groceries\n- second list");
   await writeNote(page, "Trip/Lisbon: plan\nBook flights");
@@ -26,7 +24,7 @@ test("exports every note as Markdown files in one zip", async ({ page }, testInf
     .poll(() => page.evaluate(() => localStorage.getItem("monotes-storage-persist-asked")))
     .toBe("1");
 
-  const settings = await openBackupSettings(page);
+  const settings = await openBackupSettings(page, isMobile);
   await expect(settings.getByText("3 notes as Markdown files in one .zip, named after their first lines.")).toBeVisible();
   await expect(settings.getByText(/^(Persistent|Best effort|Unknown)$/)).toBeVisible();
   await expect(settings.getByText("Export is your backup.", { exact: false })).toBeVisible();

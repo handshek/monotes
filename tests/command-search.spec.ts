@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { capture, createNote, editor, openSidebar, waitForStoredContent } from "./notes-helpers";
+import { capture, createNote, editor, openSettings, openSidebar, waitForStoredContent } from "./notes-helpers";
 
 test("Cmd and Ctrl K open search without changing the note and Escape restores editing", async ({ page }, testInfo) => {
   const id = await createNote(page);
@@ -128,14 +128,17 @@ test("search shortcut respects another open modal", async ({ page, isMobile }) =
   // Typed, so the note is saved and listed in the sidebar.
   await editor(page).fill("Modal check");
   await waitForStoredContent(page, id, "Modal check");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const settings = page.getByRole("dialog");
-  await expect(settings).toBeVisible();
+  const settings = await openSettings(page, isMobile);
   await page.keyboard.press("ControlOrMeta+k");
   await expect(page.getByRole("dialog", { name: "Search notes", exact: true })).toBeHidden();
   await expect(settings).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
+  if (isMobile) {
+    // On a phone Settings opened from the sidebar, which is still open under it.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Sidebar", exact: true })).toBeHidden();
+  }
   await openSidebar(page, isMobile);
   await page.keyboard.press("ControlOrMeta+k");
   const searchDialog = page.getByRole("dialog", { name: "Search notes", exact: true });

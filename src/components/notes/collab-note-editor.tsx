@@ -13,6 +13,7 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { basicSetup } from "@uiw/codemirror-extensions-basic-setup";
 import { startInsertWhenEmpty, vimWithMode, type VimMode } from "@/lib/vim-mode";
 import { commandLineAt, editorThemeExtensions, notePlaceholder } from "./notes-theme";
+import { caretAboveKeyboard } from "@/lib/caret-above-keyboard";
 import { clickableLinks } from "./clickable-links";
 import { escapeThenTabLeaves, TAB_FOCUS_HINT, TAB_FOCUS_HINT_ID } from "@/lib/editor-tab-focus";
 import NoteLayout from "./note-layout";
@@ -236,6 +237,7 @@ export default function CollabNoteEditor({ noteId, epoch, lastEdited, fallbackTe
             clickableLinks(),
             ...editorThemeExtensions(),
             EditorView.scrollMargins.of(() => ({ top: 200, bottom: 200 })),
+            caretAboveKeyboard,
             keymap.of([{ key: "Mod-s", run: () => saveRef.current(), preventDefault: true }]),
             tabSize.of(EditorState.tabSize.of(current.tabSize)),
             readOnly.of(EditorState.readOnly.of(false)),

@@ -34,6 +34,10 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // The on-screen keyboard shrinks the page instead of covering it, so a bar stuck to the bottom of the screen (the
+  // note's bar on a phone) sits on the keyboard. Chrome on Android follows it; Safari ignores it, and the bar follows
+  // the visual viewport there (see useKeyboardInset).
+  interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: SODIUM.light.page },
     { media: "(prefers-color-scheme: dark)", color: SODIUM.dark.page },

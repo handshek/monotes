@@ -9,7 +9,8 @@ import { useIdle } from "@/hooks/use-idle";
 // The settings load once the page is idle, or at once when opened, so a note is editable before their code arrives.
 const SettingsDialog = dynamic(() => import("./settings-dialog"), { ssr: false });
 
-export default function SettingsTrigger() {
+/* size: icon-sm where it shares a row with small controls, as in the sidebar's foot. */
+export default function SettingsTrigger({ size = "icon" }: { size?: "icon" | "icon-sm" }) {
   const [open, setOpen] = useState(false);
   const idle = useIdle();
 
@@ -17,7 +18,7 @@ export default function SettingsTrigger() {
     <>
       <Button
         variant="ghost"
-        size="icon"
+        size={size}
         aria-label="Settings"
         onClick={() => setOpen(true)}
       >
