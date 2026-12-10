@@ -17,8 +17,9 @@ export default function Note() {
 
   return (
     // A column as tall as the window, so a short note's column still reaches the bottom, where Vim's command line
-    // and the note's status sit; they close the page themselves, so it has no padding under them.
-    <div className="flex min-h-dvh flex-col bg-page px-2 pt-2 text-text-1">
+    // and the note's status sit; they close the page themselves, so it has no padding under them. On a phone the
+    // note's own bar takes the top bar's place (see note-thumb-bar).
+    <div data-slot="note-page" className="flex min-h-dvh flex-col bg-page px-2 pt-2 text-text-1">
       <Navbar />
       <main className="flex flex-1">
         {/* The note's width: the setting's measure, in characters of the editor's font. */}

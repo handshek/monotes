@@ -7,6 +7,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { toast } from "@/components/sodium/ui/toast";
 import { commandLineAt, editorThemeExtensions, notePlaceholder } from "./notes-theme";
+import { caretAboveKeyboard } from "@/lib/caret-above-keyboard";
 import { clickableLinks } from "./clickable-links";
 import { Unauthenticated } from "convex/react";
 import Link from "next/link";
@@ -109,6 +110,7 @@ export default memo(function NotesEditor({ noteId }: NotesEditorProps) {
       escapeThenTabLeaves,
       ...editorThemeExtensions(),
       EditorView.scrollMargins.of(() => ({ top: 200, bottom: 200 })),
+      caretAboveKeyboard,
       keymap.of([{ key: "Mod-s", run: handleSave, preventDefault: true }]),
       EditorState.tabSize.of(settings.tabSize),
       // The same name the connected editor has, so a screen reader announces the note the same way in both.

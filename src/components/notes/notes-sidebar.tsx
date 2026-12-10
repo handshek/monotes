@@ -60,6 +60,10 @@ import { api } from "../../../convex/_generated/api";
 import { useNoteSync } from "@/contexts/note-sync-context";
 import LocalNotesOffer from "./local-notes-offer";
 import FeedbackLink from "./feedback-link";
+import SettingsTrigger from "@/components/settings/settings-trigger";
+import ThemeToggeler from "@/components/theme-toggeler";
+import { usePhoneChrome } from "@/lib/phone-chrome";
+import { cn } from "@/lib/sodium/utils";
 import { LegalLinks } from "@/components/legal/legal-links";
 import { useGoToSignIn } from "@/hooks/use-go-to-sign-in";
 import { downloadNote } from "@/lib/note-export";
@@ -87,6 +91,8 @@ export default function NotesSidebar() {
   const { toggleSidebar, setOpenMobile } = useSidebar();
   const router = useRouter();
   const pathname = usePathname();
+  // Settings and Theme live in the top bar, which a phone does not show.
+  const phoneChrome = usePhoneChrome();
   const goToSignIn = useGoToSignIn();
   const { signOut } = useAuthActions();
   const currentUser = useQuery(api.user.currentUser);
@@ -350,9 +356,17 @@ export default function NotesSidebar() {
               </div>
             )}
           </Authenticated>
-          {/* The negative margin cancels the ghost button's padding, so its label lines up with the text above. */}
-          <div className="-mx-2.5 mt-2">
-            <FeedbackLink />
+          {/* The negative margin cancels the ghost button's padding, so its label lines up with the text above. On a
+              phone, which has no top bar, Settings and Theme sit at the end of the same row, so the foot grows no
+              taller in a sidebar turned sideways. */}
+          <div className={cn("-mx-2.5 mt-2 flex items-center", phoneChrome && "me-0")}>
+            <FeedbackLink className="min-w-0 flex-1" />
+            {phoneChrome && (
+              <>
+                <SettingsTrigger size="icon-sm" />
+                <ThemeToggeler size="icon-sm" />
+              </>
+            )}
           </div>
           <LegalLinks className="mt-1" />
         </SidebarFooter>

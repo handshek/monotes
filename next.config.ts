@@ -30,6 +30,8 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_MONOTES_BUILD: build,
   },
   poweredByHeader: false,
+  // next dev's "N" badge sits bottom-left by default, over a phone's bottom bar and its sidebar toggle. Dev only.
+  devIndicators: { position: "top-right" },
   // `next dev` otherwise writes its own instructions into AGENTS.md on every start, and agents commit them.
   agentRules: false,
   experimental: { agentUpgrade: false },

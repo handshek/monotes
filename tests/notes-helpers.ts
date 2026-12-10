@@ -69,6 +69,16 @@ export async function openSidebar(page: Page, isMobile: boolean) {
   }
 }
 
+/* Opens Settings: from the top bar, or on a phone, where a note has no top bar, from the sidebar's foot. */
+export async function openSettings(page: Page, isMobile: boolean) {
+  await openSidebar(page, isMobile);
+  const from = isMobile ? page.getByRole("dialog", { name: "Sidebar", exact: true }) : page.locator('[data-slot="app-bar"]');
+  await from.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings).toBeVisible();
+  return settings;
+}
+
 export async function capture(page: Page, testInfo: TestInfo, name: string) {
   const path = testInfo.outputPath(`${name}.png`);
   await page.screenshot({ path, fullPage: true, animations: "disabled" });

@@ -25,7 +25,7 @@ test("search stays inside the current note and dismisses without losing edits", 
   await expect(editor(page)).toHaveText(content);
   await waitForStoredContent(page, id, content);
   const returnTarget = isMobile
-    ? page.locator("nav").getByRole("button", { name: "Toggle sidebar", exact: true })
+    ? page.locator('[data-slot="thumb-bar"]').getByRole("button", { name: "Toggle sidebar", exact: true })
     : page.getByRole("button", { name: "Search", exact: true });
   await expect(returnTarget).toBeFocused();
   await openSidebar(page, isMobile);

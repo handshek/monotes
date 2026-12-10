@@ -6,6 +6,7 @@ import { useConvexAuth, useQuery } from "convex/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { api } from "../../../../convex/_generated/api";
 import Navbar from "@/app/(notes)/navbar";
+import PageThumbBar from "@/components/notes/page-thumb-bar";
 import { Button } from "@/components/sodium/ui/button";
 import {
   Dialog,
@@ -86,10 +87,11 @@ export default function TrashPage() {
   };
 
   return (
-    <div className="min-h-dvh bg-page p-2 text-text-1">
+    // On a phone the bar at the bottom takes the top bar's place (see page-thumb-bar).
+    <div data-slot="app-page" className="min-h-dvh bg-page p-2 text-text-1">
       <Navbar />
       <main className="flex">
-        <section className="mx-auto flex w-full max-w-(--overlay-lg) flex-1 flex-col gap-6 px-4 py-16">
+        <section data-slot="page-body" className="mx-auto flex w-full max-w-(--overlay-lg) flex-1 flex-col gap-6 px-4 py-16">
           <h1 className="type-title">Trash</h1>
           <p className="max-w-measure type-body-sm text-text-2">
             Deleted notes stay here for 30 days, then Monotes erases them.{" "}
@@ -150,6 +152,7 @@ export default function TrashPage() {
           )}
         </section>
       </main>
+      <PageThumbBar />
       <Dialog role="alertdialog" open={eraseOpen} onOpenChange={setEraseOpen}>
         <DialogContent size="sm">
           <DialogHeader>

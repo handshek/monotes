@@ -13,7 +13,8 @@ import { useQuietChrome } from "@/contexts/quiet-chrome-context";
 import { NOTE_SHORTCUTS, type NoteAction } from "@/lib/note-actions";
 import type { NoteChrome } from "./note-chrome";
 
-function glyph(action: NoteAction, chrome: NoteChrome) {
+/* The icon an action shows: the hover actions and the phone's bar draw the same ones. */
+export function glyph(action: NoteAction, chrome: NoteChrome) {
   switch (action.id) {
     case "preview":
       return action.pressed ? Edit : View;

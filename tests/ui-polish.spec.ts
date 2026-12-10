@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { createNote, editor, markReturning, openSidebar, waitForStoredContent } from "./notes-helpers";
+import { createNote, editor, markReturning, openSettings, openSidebar, waitForStoredContent } from "./notes-helpers";
 
 // Apple's minimum for a fingertip; globals.css raises touch controls to it.
 const TOUCH_TARGET = 44;
@@ -122,8 +122,7 @@ test.describe("touch", () => {
     await search.getByRole("button", { name: "Close", exact: true }).click();
     await expect(search).toBeHidden();
 
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const settings = page.getByRole("dialog", { name: "Settings" });
+    const settings = await openSettings(page, true);
     await expectTouchTarget(settings.getByRole("button", { name: "Close", exact: true }));
   });
 

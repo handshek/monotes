@@ -7,6 +7,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useLiveQuery } from "dexie-react-hooks";
 import Navbar from "@/app/(notes)/navbar";
+import PageThumbBar from "@/components/notes/page-thumb-bar";
 import { getNote } from "@/lib/local-notes";
 import { signInHref } from "@/lib/signin-redirect";
 import { noteTitle } from "../../../../convex/lib/collabCore";
@@ -189,10 +190,11 @@ function Connections() {
 
 export default function AgentAccessPage() {
   return (
-    <div className="min-h-dvh bg-page p-2 text-text-1">
+    // On a phone the bar at the bottom takes the top bar's place (see page-thumb-bar).
+    <div data-slot="app-page" className="min-h-dvh bg-page p-2 text-text-1">
       <Navbar />
       <main className="flex">
-        <section className="mx-auto flex w-full max-w-(--overlay-lg) flex-1 flex-col gap-6 px-4 py-16">
+        <section data-slot="page-body" className="mx-auto flex w-full max-w-(--overlay-lg) flex-1 flex-col gap-6 px-4 py-16">
           <h1 className="type-title">Agent access</h1>
           <AgentAccessExplanation />
           <AuthLoading>{null}</AuthLoading>
@@ -226,6 +228,7 @@ export default function AgentAccessPage() {
           </Authenticated>
         </section>
       </main>
+      <PageThumbBar />
     </div>
   );
 }
