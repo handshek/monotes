@@ -82,8 +82,11 @@ for (const entry of ["home", "direct"] as const) {
 
 /* Every way to start a note, from the home page, where each is on offer. */
 const entryPoints = {
-  // The top bar's, or on a phone's note, where there is no top bar, the bottom bar's.
-  "navbar button": (page: Page) => page.locator('[data-slot="app-bar"], [data-slot="thumb-bar"]').getByRole("button", { name: "New note", exact: true }),
+  // The top bar's, or on a phone, where there is no top bar, the bottom bar's: a note's, or another page's.
+  "navbar button": (page: Page) =>
+    page
+      .locator('[data-slot="app-bar"], [data-slot="thumb-bar"], [data-slot="page-bar"]')
+      .getByRole("button", { name: "New note", exact: true }),
   "sidebar NEW NOTE": (page: Page) => page.getByRole("button", { name: "New Note", exact: true }),
   "note list button": (page: Page) => page.getByRole("button", { name: "Create new note", exact: true }),
   "empty list button": (page: Page) => page.getByRole("button", { name: "Create your first note", exact: true }),
