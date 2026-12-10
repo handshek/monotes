@@ -91,7 +91,7 @@ export default function NotesSidebar() {
   const { toggleSidebar, setOpenMobile } = useSidebar();
   const router = useRouter();
   const pathname = usePathname();
-  // Settings and Theme live in the top bar, which a phone does not show on a note.
+  // Settings and Theme live in the top bar, which a phone does not show.
   const phoneChrome = usePhoneChrome();
   const goToSignIn = useGoToSignIn();
   const { signOut } = useAuthActions();

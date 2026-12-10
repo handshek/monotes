@@ -1,15 +1,17 @@
 /*
- * The note's chrome on a phone: no top bar, one bar at the bottom with the sidebar, the sync state, the note's
- * actions and New note, sitting on the on-screen keyboard while someone writes. Desktop and tablets keep the top bar,
- * the hover actions and the status line.
+ * The app's chrome on a phone: no top bar, one bar at the bottom. On a note it holds the sidebar, the sync state, the
+ * note's actions and New note, sitting on the on-screen keyboard while someone writes. On the note list, Trash and
+ * Agent access it holds the sidebar and New note. Desktop and tablets keep the top bar, the hover actions and the
+ * status line.
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { createNote, editor } from "./notes-helpers";
+import { createNote, editor, markReturning } from "./notes-helpers";
 
 const TOUCH_TARGET = 44;
 const PHONE = { isMobile: true, hasTouch: true, deviceScaleFactor: 3 };
 
 const bar = (page: Page) => page.locator('[data-slot="thumb-bar"]');
+const pageBar = (page: Page) => page.locator('[data-slot="page-bar"]');
 const appBar = (page: Page) => page.locator('[data-slot="app-bar"]');
 const hoverActions = (page: Page) => page.locator('[data-slot="note-actions"]');
 const hud = (page: Page) => page.locator('[data-slot="note-hud"]');
@@ -301,4 +303,140 @@ test("with a mouse, the note keeps the top bar, the hover actions and the status
   await page.setViewportSize({ width: 600, height: 800 });
   await expect(bar(page)).toBeHidden();
   await expect(hud(page)).toBeVisible();
+});
+
+/* The pages that aren't a note but show the app's chrome. */
+const PAGES = [
+  { name: "the note list", path: "/", heading: "Monotes" },
+  { name: "Trash", path: "/trash", heading: "Trash" },
+  { name: "Agent access", path: "/agent-access", heading: "Agent access" },
+];
+
+async function openPage(page: Page, path: string, heading: string, baseURL: string | undefined) {
+  // Without this, `/` shows the landing page.
+  await markReturning(page.context(), baseURL);
+  await page.goto(path);
+  const title = page.getByRole("heading", { level: 1, name: heading, exact: true });
+  await expect(title).toBeVisible();
+  return title;
+}
+
+for (const viewport of [{ width: 360, height: 780 }, { width: 390, height: 844 }]) {
+  test.describe(`a phone at ${viewport.width}x${viewport.height}, away from a note`, () => {
+    test.use({ ...PHONE, viewport });
+
+    for (const { name, path, heading } of PAGES) {
+      test(`${name} has one bar, at the bottom, with fingertip buttons, and starts at the top`, async ({ page, baseURL }) => {
+        const title = await openPage(page, path, heading, baseURL);
+        await expect(pageBar(page)).toBeVisible();
+        await expect(appBar(page)).toBeHidden();
+        await expect(page.getByRole("toolbar")).toHaveCount(1);
+        // No empty band where the top bar was: the title is where a note's first line is.
+        expect((await box(title)).top).toBeLessThanOrEqual(24);
+
+        const at = await box(pageBar(page));
+        expect(at.height).toBeGreaterThanOrEqual(52);
+        expect(Math.abs(at.bottom - (await windowBottom(page)))).toBeLessThan(1);
+        expect(Math.round(at.left)).toBe(0);
+        expect(Math.round(at.right)).toBe(viewport.width);
+
+        // The sidebar and New note, where a note's bar has them.
+        const buttons = pageBar(page).getByRole("button");
+        await expect
+          .poll(() => buttons.evaluateAll((all) => all.map((button) => button.getAttribute("aria-label"))))
+          .toEqual(["Toggle sidebar", "New note"]);
+        const [toggle, create] = [await box(buttons.first()), await box(buttons.last())];
+        expect(toggle.left).toBeLessThan(viewport.width / 2);
+        expect(create.right).toBeGreaterThan(viewport.width / 2);
+        for (const button of [toggle, create]) {
+          expect(button.width).toBeGreaterThanOrEqual(TOUCH_TARGET);
+          expect(button.height).toBeGreaterThanOrEqual(TOUCH_TARGET);
+        }
+      });
+    }
+
+    test("the note list's end scrolls clear of the bar", async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: viewport.width, height: 520 });
+      await openPage(page, "/", "Monotes", baseURL);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const about = page.getByRole("link", { name: "About Monotes", exact: true });
+      await expect(async () => {
+        expect((await box(about)).bottom).toBeLessThanOrEqual((await box(pageBar(page))).top);
+      }).toPass({ timeout: 3000 });
+    });
+  });
+}
+
+test.describe("on a phone, away from a note, the bar's buttons", () => {
+  test.use({ ...PHONE, viewport: { width: 360, height: 780 } });
+
+  for (const { name, path, heading } of PAGES) {
+    test(`work on ${name}: the sidebar opens with Settings and Theme, and New note opens a note`, async ({ page, baseURL }) => {
+      // Someone who has seen the welcome before, so the new note opens straight to writing.
+      await page.addInitScript(() => localStorage.setItem("monotes-welcome-dismissed", "true"));
+      await openPage(page, path, heading, baseURL);
+      await pageBar(page).getByRole("button", { name: "Toggle sidebar", exact: true }).click();
+      await expect(drawer(page)).toBeVisible();
+      const foot = drawer(page).locator('[data-slot="sidebar-footer"]');
+      for (const control of ["Settings", "Toggle theme"]) {
+        await expect(foot.getByRole("button", { name: control, exact: true })).toBeVisible();
+      }
+      await page.keyboard.press("Escape");
+      await expect(drawer(page)).toBeHidden();
+
+      await pageBar(page).getByRole("button", { name: "New note", exact: true }).click();
+      await expect(page).toHaveURL(/\/[a-zA-Z0-9_-]{6,}$/);
+      // The new note brings its own bar, still the only one.
+      await expect(editor(page)).toBeVisible();
+      await expect(bar(page)).toBeVisible();
+      await expect(pageBar(page)).toHaveCount(0);
+      await expect(page.getByRole("toolbar")).toHaveCount(1);
+    });
+  }
+});
+
+test.describe("a phone turned sideways, away from a note", () => {
+  test.use({ ...PHONE, viewport: { width: 844, height: 390 } });
+
+  test("keeps one bar at the bottom, beside the docked sidebar", async ({ page, baseURL, browserName }) => {
+    await openPage(page, "/trash", "Trash", baseURL);
+    await expect(pageBar(page)).toBeVisible();
+    await expect(appBar(page)).toBeHidden();
+    const at = await box(pageBar(page));
+    // Playwright's WebKit takes a scrollbar gutter out of the visual viewport of a page that scrolls, which reads as
+    // a 10px keyboard (see "on a phone with the keyboard open").
+    if (browserName !== "webkit") expect(Math.abs(at.bottom - (await windowBottom(page)))).toBeLessThan(1);
+    const sidebar = page.getByRole("complementary", { name: "Sidebar", exact: true });
+    await expect(sidebar).toBeVisible();
+    expect(at.left).toBeGreaterThanOrEqual((await box(sidebar)).right - 1);
+    // The docked sidebar has its own toggle.
+    await expect(pageBar(page).getByRole("button")).toHaveCount(1);
+    await expect(pageBar(page).getByRole("button", { name: "New note", exact: true })).toBeVisible();
+  });
+});
+
+test.describe("a tablet, away from a note", () => {
+  test.use({ ...PHONE, deviceScaleFactor: 2, viewport: { width: 820, height: 1180 } });
+
+  test("keeps the top bar", async ({ page, baseURL }) => {
+    for (const { path, heading } of PAGES) {
+      await openPage(page, path, heading, baseURL);
+      await expect(appBar(page)).toBeVisible();
+      await expect(pageBar(page)).toBeHidden();
+    }
+  });
+});
+
+test("with a mouse, the note list, Trash and Agent access keep the top bar", async ({ page, baseURL, isMobile }) => {
+  test.skip(isMobile, "needs a pointer that hovers");
+  for (const { path, heading } of PAGES) {
+    const title = await openPage(page, path, heading, baseURL);
+    await expect(pageBar(page)).toBeHidden();
+    await expect(appBar(page)).toBeVisible();
+    for (const name of ["New note", "Settings", "Toggle theme"]) {
+      await expect(appBar(page).getByRole("button", { name, exact: true })).toBeVisible();
+    }
+    // The title still starts below the top bar.
+    expect((await box(title)).top).toBeGreaterThanOrEqual((await box(appBar(page))).bottom);
+  }
 });

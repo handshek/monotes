@@ -159,17 +159,20 @@ body {
 }
 
 /* == Phone ==
-   On a phone a note's chrome is one bar at the bottom of the screen
-   (note-thumb-bar.tsx) instead of the top bar, the hover actions and the
-   status line. The query is PHONE_CHROME_QUERY in src/lib/phone-chrome.ts: a
-   touch screen that can't hover, upright (under 768px wide) or turned sideways
-   (under 500px tall). Change both together. It is CSS so a phone never draws
-   the desktop chrome before the page hydrates. */
-[data-slot="thumb-bar"] {
+   On a phone the app's chrome is one bar at the bottom of the screen instead
+   of the top bar: on a note (note-thumb-bar.tsx) it also takes the place of
+   the hover actions and the status line; on the note list, Trash and Agent
+   access (page-thumb-bar.tsx) it holds the sidebar and New note. The query is
+   PHONE_CHROME_QUERY in src/lib/phone-chrome.ts: a touch screen that can't
+   hover, upright (under 768px wide) or turned sideways (under 500px tall).
+   Change both together. It is CSS so a phone never draws the desktop chrome
+   before the page hydrates. */
+[data-slot="thumb-bar"],
+[data-slot="page-bar"] {
   display: none;
 }
 @media (hover: none) and (pointer: coarse) and (max-width: 767px), (hover: none) and (pointer: coarse) and (max-height: 499px) {
-  [data-slot="note-page"] > [data-slot="app-bar"],
+  [data-slot="app-bar"],
   [data-slot="note-actions"],
   [data-slot="note-hud"] {
     display: none;
@@ -190,7 +193,7 @@ body {
     padding-bottom: max(0px, env(safe-area-inset-bottom, 0px) - var(--keyboard-inset, 0px));
     transform: translateY(calc(var(--keyboard-inset, 0px) * -1));
   }
-  [data-slot="thumb-bar"] [data-slot="button"] {
+  :is([data-slot="thumb-bar"], [data-slot="page-bar"]) [data-slot="button"] {
     min-width: var(--touch-target);
     min-height: var(--touch-target);
   }
@@ -198,8 +201,25 @@ body {
   [data-slot="sidebar-inset"]:has(> [data-slot="note-page"]) {
     padding-bottom: 0;
   }
+  /* A page that isn't a note: the bar is fixed to the bottom of the window
+     (it has no column to stick to), the same height and on the keyboard the
+     same way. The page starts just under the browser's bar, as a note does,
+     and ends clear of the bar, whose home indicator room is the inset's. */
+  [data-slot="page-bar"] {
+    display: flex;
+    min-height: calc(var(--touch-target) + var(--space-2));
+    padding-bottom: max(0px, env(safe-area-inset-bottom, 0px) - var(--keyboard-inset, 0px));
+    transform: translateY(calc(var(--keyboard-inset, 0px) * -1));
+  }
+  [data-slot="app-page"] {
+    padding-top: 0;
+    padding-bottom: calc(var(--touch-target) + var(--space-2));
+  }
+  [data-slot="app-page"] [data-slot="page-body"] {
+    padding-top: var(--space-4);
+  }
   /* A toast rises above the bar instead of covering its buttons. */
-  :root:has([data-slot="note-page"]) [data-slot="toast-viewport"] {
+  :root:has(:is([data-slot="note-page"], [data-slot="page-bar"])) [data-slot="toast-viewport"] {
     bottom: calc(var(--touch-target) + var(--space-2));
   }
 }

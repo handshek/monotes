@@ -169,10 +169,10 @@ export default function NotesSearchDialog({
     onSelect(id);
   };
 
-  // The sidebar's toggle on screen: the top bar's, or on a phone's note, where the top bar is hidden, the bottom bar's.
+  // The sidebar's toggle on screen: the top bar's, or on a phone, where the top bar is hidden, the bottom bar's.
   const shownSidebarToggle = () =>
     [...document.querySelectorAll<HTMLElement>(
-      ':is(nav, [data-slot="thumb-bar"]) button[aria-label="Toggle sidebar"]',
+      ':is(nav, [data-slot="thumb-bar"], [data-slot="page-bar"]) button[aria-label="Toggle sidebar"]',
     )].find((button) => button.getClientRects().length > 0) ?? null;
 
   // A chosen note or action takes focus in the editor; otherwise focus goes back to what opened the search.
